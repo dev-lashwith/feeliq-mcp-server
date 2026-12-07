@@ -13,6 +13,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@400;500;600;700;800&display=swap"
     rel="stylesheet" />
+  <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@latest/dist/dotlottie-wc.js" type="module"></script>
 
   <style>
     /* ==========================================================================
@@ -28,7 +29,7 @@
       --feeliq-white: #ffffff;
 
       /* Editorial Surfaces & Tints (Zero Heavy Gradients) */
-      --surface: #f4f7fc;
+      --surface: #ffffff;
       --paper: #ffffff;
       --surface-warm: #fff7eb;
       --surface-blue: #eaf2ff;
@@ -510,11 +511,15 @@
     }
 
     .hero-flank-left {
-      left: max(16px, calc(50% - 690px));
+      top: 132px;
+      width: 360px;
+      left: max(12px, calc(50% - 720px));
     }
 
     .hero-flank-right {
-      right: max(16px, calc(50% - 690px));
+      top: 132px;
+      width: 360px;
+      right: max(12px, calc(50% - 720px));
     }
 
     @keyframes heroDrift {
@@ -544,11 +549,13 @@
       }
 
       .hero-flank-left {
-        left: -40px;
+        width: 250px;
+        left: -24px;
       }
 
       .hero-flank-right {
-        right: -40px;
+        width: 250px;
+        right: -24px;
       }
     }
 
@@ -866,8 +873,9 @@
 
     .meet-mark-stage {
       position: relative;
-      width: 220px;
-      height: 220px;
+      width: 320px;
+      height: 320px;
+      max-width: 100%;
       display: grid;
       place-items: center;
       margin: 0 auto;
@@ -921,36 +929,6 @@
       overflow: hidden;
     }
 
-    .diagram-pills {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 10px;
-      margin-bottom: 18px;
-      position: relative;
-      z-index: 2;
-    }
-
-    .iso-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      height: 36px;
-      padding: 0 16px;
-      border-radius: 999px;
-      background: var(--feeliq-white);
-      border: 1px solid var(--border-soft);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--feeliq-black);
-    }
-
-    .iso-pill[data-active="true"] {
-      border-color: var(--feeliq-blue);
-      background: var(--feeliq-blue);
-      color: var(--feeliq-white);
-    }
-
     .diagram-illustration-frame {
       width: 100%;
       max-width: 900px;
@@ -995,16 +973,10 @@
       transform: translateY(-4px);
     }
 
-    .bento-blue {
-      background: var(--surface-blue);
-    }
-
-    .bento-warm {
-      background: var(--surface-warm);
-    }
-
+    .bento-blue,
+    .bento-warm,
     .bento-neutral {
-      background: var(--surface);
+      background: var(--feeliq-white);
     }
 
     .bento-card h3 {
@@ -1181,47 +1153,6 @@
     }
 
     /* ==========================================================================
-       10. BAND 7: CAMPUS-WIDE SYNC (FeelIQ Values & Ecosystem)
-       ========================================================================== */
-    .multiplayer-card {
-      margin-top: 44px;
-      border-radius: 24px;
-      background: var(--surface);
-      border: 1px solid var(--border-soft);
-      padding: 44px 48px;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 40px;
-      align-items: center;
-    }
-
-    @media (max-width: 959.98px) {
-      .multiplayer-card {
-        grid-template-columns: 1fr;
-        padding: 32px 24px;
-      }
-    }
-
-    .mp-points {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 28px 24px;
-    }
-
-    @media (max-width: 540px) {
-      .mp-points {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .mp-icon {
-      display: block;
-      width: 24px;
-      height: 24px;
-      margin-bottom: 12px;
-    }
-
-    /* ==========================================================================
        12. BAND 9: DARK SECURITY SHIELD SECTION (FeelIQ Black #060606 + Blue/Orange)
        ========================================================================== */
     .security-panel {
@@ -1345,13 +1276,6 @@
       justify-content: center;
       gap: 12px;
       flex-wrap: wrap;
-    }
-
-    .final-scape-wrap {
-      position: relative;
-      max-width: 1360px;
-      margin: 28px auto 0;
-      border-bottom: 1px solid var(--line-strong);
     }
 
     .footer-root {
@@ -1495,64 +1419,18 @@
          2. HERO SECTION + FEELIQ FLAT VECTOR ART + STACKED MCP CARD SHOWCASE
          ====================================================================== -->
     <section id="top" class="hero-section" aria-labelledby="hero-title">
-      <!-- Left Flat 2D Timetable Vector Flank (#004AAD & #FFA51F) -->
+      <!-- Left Lottie Animation Flank -->
       <div class="hero-flank hero-flank-left" aria-hidden="true">
-        <svg class="drift-slow" width="276" height="410" viewBox="0 0 276 410" fill="none">
-          <rect x="14" y="20" width="224" height="168" rx="20" fill="#FFFFFF" stroke="#E2E8F2" stroke-width="2" />
-          <rect x="32" y="38" width="88" height="10" rx="5" fill="#004AAD" />
-          <rect x="164" y="36" width="54" height="14" rx="7" fill="#FFF7EB" />
-          <rect x="32" y="64" width="188" height="24" rx="8" fill="#F4F7FC" />
-          <circle cx="46" cy="76" r="5" fill="#FFA51F" />
-          <rect x="58" y="72" width="96" height="8" rx="4" fill="#060606" fill-opacity="0.35" />
-          <rect x="32" y="96" width="188" height="24" rx="8" fill="#EAF2FF" />
-          <circle cx="46" cy="108" r="5" fill="#004AAD" />
-          <rect x="58" y="104" width="110" height="8" rx="4" fill="#004AAD" fill-opacity="0.45" />
-          <rect x="32" y="128" width="188" height="24" rx="8" fill="#FFF7EB" />
-          <circle cx="46" cy="140" r="5" fill="#FFA51F" />
-          <rect x="58" y="136" width="84" height="8" rx="4" fill="#060606" fill-opacity="0.3" />
-
-          <g class="drift-delayed" transform="translate(34, 218)">
-            <rect x="0" y="0" width="210" height="132" rx="20" fill="#FFFFFF" stroke="#E2E8F2" stroke-width="2" />
-            <circle cx="42" cy="44" r="20" fill="#EAF2FF" stroke="#004AAD" stroke-width="2" />
-            <path d="M42 34V44L49 48" stroke="#004AAD" stroke-width="2.2" stroke-linecap="round" />
-            <rect x="74" y="30" width="106" height="10" rx="5" fill="#060606" fill-opacity="0.8" />
-            <rect x="74" y="48" width="76" height="8" rx="4" fill="#060606" fill-opacity="0.25" />
-            <rect x="22" y="82" width="166" height="28" rx="14" fill="#FFF7EB" />
-            <circle cx="40" cy="96" r="5" fill="#FFA51F" />
-            <rect x="54" y="92" width="104" height="8" rx="4" fill="#060606" fill-opacity="0.65" />
-          </g>
-        </svg>
+        <dotlottie-wc src="https://lottie.host/bf28bff7-f554-4ccb-8665-de47add33f90/rm44ygJr0R.lottie" autoplay loop
+          style="display:block;width:100%;height:auto;aspect-ratio:1/1;">
+        </dotlottie-wc>
       </div>
 
-      <!-- Right Flat 2D Timetable Vector Flank (#004AAD & #FFA51F) -->
+      <!-- Right Lottie Animation Flank -->
       <div class="hero-flank hero-flank-right" aria-hidden="true">
-        <svg class="drift-delayed" width="276" height="410" viewBox="0 0 276 410" fill="none">
-          <rect x="32" y="28" width="214" height="156" rx="20" fill="#FFFFFF" stroke="#E2E8F2" stroke-width="2" />
-          <rect x="50" y="46" width="46" height="20" rx="7" fill="#FFA51F" />
-          <text x="61" y="60" fill="#060606" font-family="JetBrains Mono, monospace" font-size="10"
-            font-weight="700">PDF</text>
-          <rect x="106" y="51" width="114" height="10" rx="5" fill="#004AAD" />
-          <g transform="translate(50, 80)">
-            <rect x="0" y="0" width="52" height="36" rx="8" fill="#EAF2FF" />
-            <rect x="60" y="0" width="52" height="36" rx="8" fill="#FFF7EB" />
-            <rect x="120" y="0" width="52" height="36" rx="8" fill="#F4F7FC" />
-            <rect x="0" y="44" width="52" height="36" rx="8" fill="#F4F7FC" />
-            <rect x="60" y="44" width="52" height="36" rx="8" fill="#EAF2FF" />
-            <rect x="120" y="44" width="52" height="36" rx="8" fill="#FFF7EB" />
-          </g>
-
-          <g class="drift-slow" transform="translate(22, 214)">
-            <rect x="0" y="0" width="218" height="136" rx="20" fill="#FFFFFF" stroke="#E2E8F2" stroke-width="2" />
-            <rect x="20" y="22" width="178" height="38" rx="12" fill="#F4F7FC" />
-            <circle cx="40" cy="41" r="10" fill="#004AAD" />
-            <rect x="58" y="36" width="84" height="9" rx="4.5" fill="#060606" fill-opacity="0.7" />
-            <rect x="152" y="33" width="36" height="16" rx="8" fill="#FFA51F" />
-            <rect x="20" y="72" width="178" height="38" rx="12" fill="#F4F7FC" />
-            <circle cx="40" cy="91" r="10" fill="#FFA51F" />
-            <rect x="58" y="86" width="94" height="9" rx="4.5" fill="#060606" fill-opacity="0.7" />
-            <rect x="152" y="83" width="36" height="16" rx="8" fill="#004AAD" />
-          </g>
-        </svg>
+        <dotlottie-wc src="https://lottie.host/2ef98387-d181-4b77-a616-c7cc27e3ccb4/rHzCanx2mF.lottie" autoplay loop
+          style="display:block;width:100%;height:auto;aspect-ratio:1/1;">
+        </dotlottie-wc>
       </div>
 
       <div class="hero-inner">
@@ -1563,7 +1441,7 @@
         </h1>
 
         <p class="hero-sub">
-          Upload your entire master college timetable PDF once. FeelIQ’s AI-powered MCP server parses all semesters,
+          Upload your college timetable PDF once. FeelIQ’s AI-powered MCP server parses all semesters,
           classes, subjects, and faculty slots—and instantly tells you who is free.
         </p>
 
@@ -1692,7 +1570,8 @@
           <h2 id="meet-title" class="meet-first">
             <span>Meet</span>
             <span class="sym-chip">
-              <img src="/assets/feeliq-emblem.png" alt="" style="width:32px;height:32px;object-fit:contain;" aria-hidden="true" />
+              <img src="/assets/feeliq-emblem.png" alt="" style="width:32px;height:32px;object-fit:contain;"
+                aria-hidden="true" />
               <span><span style="color:#004aad;">Feel</span><span style="color:#ffa51f;">IQ</span> MCP</span>
             </span>
           </h2>
@@ -1705,9 +1584,9 @@
         </div>
 
         <div class="meet-mark-stage" aria-hidden="true">
-          <div style="width:100%;height:100%;border-radius:50px;background:#FFFFFF;border:2px solid #E2E8F2;display:grid;place-items:center;padding:28px;">
-            <img src="/assets/feeliq-emblem.png" alt="" class="meet-mark-svg" style="width:100%;height:100%;object-fit:contain;" />
-          </div>
+          <dotlottie-wc src="https://lottie.host/791bb1b7-3129-4b62-b8b8-27d636238e10/QsnCoN9UYk.lottie" autoplay loop
+            style="display:block;width:100%;height:100%;">
+          </dotlottie-wc>
         </div>
       </section>
     </div>
@@ -1728,20 +1607,6 @@
         </div>
 
         <div class="diagram-box">
-          <!-- Query Example Pills -->
-          <div class="diagram-pills" aria-label="Sample MCP Queries">
-            <span class="iso-pill" data-active="true">"Free faculty Tue 11:15am"</span>
-            <span class="iso-pill">"Empty labs Sem 5"</span>
-            <span class="iso-pill">"Proxy for CS302"</span>
-            <span class="iso-pill">"Weekly load audit"</span>
-          </div>
-
-          <div id="diagramStatusOutput"
-            style="text-align:center;font-family:var(--mono);font-size:12.5px;color:#004aad;background:#eaf2ff;border:1px solid rgba(0,74,173,0.22);padding:9px 14px;border-radius:12px;max-width:760px;margin:0 auto 18px;">
-            ✓ FeelIQ MCP Output: Tue 11:15 AM · 4 CSE &amp; ISE faculty free (Dr. Ananya Rao, Prof. Karthik M., Prof.
-            Sneha K., Dr. Vivek S.)
-          </div>
-
           <!-- Crisp Flat 2D Hub-and-Spoke MCP Vector Diagram -->
           <div class="diagram-illustration-frame">
             <svg viewBox="0 0 880 300" width="100%" fill="none"
@@ -1750,37 +1615,23 @@
               <path d="M220 232 H340 V150 H380" stroke="#FFA51F" stroke-width="2" stroke-dasharray="5 5" />
               <path d="M660 68 H540 V150 H500" stroke="#004AAD" stroke-width="2" stroke-dasharray="5 5" />
               <path d="M660 232 H540 V150 H500" stroke="#FFA51F" stroke-width="2" stroke-dasharray="5 5" />
-              <path d="M440 46 V92" stroke="#004AAD" stroke-width="2" />
+              <path d="M440 71 V92" stroke="#004AAD" stroke-width="2" />
               <path d="M440 208 V248" stroke="#FFA51F" stroke-width="2" />
 
-              <g transform="translate(350, 10)">
-                <rect width="180" height="36" rx="18" fill="#FFF7EB" stroke="#FFA51F" stroke-width="1.8" />
-                <circle cx="20" cy="18" r="6" fill="#FFA51F" />
-                <text x="34" y="22" fill="#060606" font-family="Poppins, sans-serif" font-size="11.5"
-                  font-weight="600">Master PDF (Sem 1–8)</text>
-              </g>
+              <image href="/assets/files-icon.png" x="415" y="2" width="50" height="50"
+                preserveAspectRatio="xMidYMid meet" />
+              <text x="440" y="65" text-anchor="middle" fill="#060606" font-family="Poppins, sans-serif" font-size="13"
+                font-weight="700">files</text>
 
-              <g transform="translate(36, 34)">
-                <rect width="184" height="68" rx="16" fill="#F4F7FC" stroke="#004AAD" stroke-width="1.8" />
-                <rect x="14" y="14" width="38" height="40" rx="8" fill="#004AAD" />
-                <text x="22" y="38" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="11"
-                  font-weight="700">S1-8</text>
-                <text x="62" y="31" fill="#060606" font-family="Poppins, sans-serif" font-size="12"
-                  font-weight="700">Semester Grids</text>
-                <text x="62" y="48" fill="#004AAD" font-family="Poppins, sans-serif" font-size="10.5"
-                  font-weight="500">28 Sections · Labs</text>
-              </g>
+              <image href="/assets/semester-grids.png" x="96" y="6" width="124" height="124"
+                preserveAspectRatio="xMidYMid meet" />
+              <text x="158" y="144" text-anchor="middle" fill="#060606" font-family="Poppins, sans-serif" font-size="13"
+                font-weight="700">Semister</text>
 
-              <g transform="translate(36, 198)">
-                <rect width="184" height="68" rx="16" fill="#FFF7EB" stroke="#FFA51F" stroke-width="1.8" />
-                <rect x="14" y="14" width="38" height="40" rx="8" fill="#FFA51F" />
-                <text x="23" y="38" fill="#060606" font-family="JetBrains Mono, monospace" font-size="11"
-                  font-weight="700">68+</text>
-                <text x="62" y="31" fill="#060606" font-family="Poppins, sans-serif" font-size="12"
-                  font-weight="700">Faculty Timelines</text>
-                <text x="62" y="48" fill="#9E5D00" font-family="Poppins, sans-serif" font-size="10.5"
-                  font-weight="500">Free vs Busy Status</text>
-              </g>
+              <image href="/assets/faculty-timelines.jpg" x="96" y="158" width="124" height="124"
+                preserveAspectRatio="xMidYMid meet" />
+              <text x="158" y="296" text-anchor="middle" fill="#060606" font-family="Poppins, sans-serif" font-size="13"
+                font-weight="700">Faculty</text>
 
               <g transform="translate(382, 92)">
                 <circle cx="58" cy="58" r="56" fill="#004AAD" stroke="#060606" stroke-width="2.5" />
@@ -1792,26 +1643,15 @@
                 <circle cx="58" cy="114" r="5" fill="#FFA51F" stroke="#060606" stroke-width="1.5" />
               </g>
 
-              <g transform="translate(660, 34)">
-                <rect width="184" height="68" rx="16" fill="#EAF2FF" stroke="#004AAD" stroke-width="1.8" />
-                <circle cx="33" cy="34" r="18" fill="#004AAD" />
-                <path d="M26 34L31 39L41 29" stroke="#FFA51F" stroke-width="2.5" stroke-linecap="round"
-                  stroke-linejoin="round" />
-                <text x="60" y="31" fill="#060606" font-family="Poppins, sans-serif" font-size="12"
-                  font-weight="700">Free Slot Match</text>
-                <text x="60" y="48" fill="#004AAD" font-family="Poppins, sans-serif" font-size="10.5"
-                  font-weight="500">Instant Proxy Ready</text>
-              </g>
+              <image href="/assets/free-slot-match.png" x="668" y="14" width="108" height="108"
+                preserveAspectRatio="xMidYMid meet" />
+              <text x="722" y="142" text-anchor="middle" fill="#060606" font-family="Poppins, sans-serif" font-size="13"
+                font-weight="700">Free slot match</text>
 
-              <g transform="translate(660, 198)">
-                <rect width="184" height="68" rx="16" fill="#F4F7FC" stroke="#060606" stroke-width="1.8" />
-                <circle cx="33" cy="34" r="18" fill="#FFA51F" />
-                <path d="M33 25V34L39 38" stroke="#060606" stroke-width="2.2" stroke-linecap="round" />
-                <text x="60" y="31" fill="#060606" font-family="Poppins, sans-serif" font-size="12"
-                  font-weight="700">Rooms &amp; Labs</text>
-                <text x="60" y="48" fill="#060606" fill-opacity="0.65" font-family="Poppins, sans-serif"
-                  font-size="10.5" font-weight="500">Zero Clash Verified</text>
-              </g>
+              <image href="/assets/rooms-labs.jpg" x="660" y="158" width="124" height="124"
+                preserveAspectRatio="xMidYMid meet" />
+              <text x="722" y="296" text-anchor="middle" fill="#060606" font-family="Poppins, sans-serif" font-size="13"
+                font-weight="700">Rooms &amp; Labs</text>
 
               <g transform="translate(335, 248)">
                 <rect width="210" height="38" rx="19" fill="#060606" />
@@ -2003,38 +1843,10 @@
                 stitches their complete weekly timeline across every page before declaring any period free.
               </p>
             </div>
-            <div class="flat-panel">
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-                <div>
-                  <strong style="font-size:14.5px;">Dr. Ananya Rao</strong>
-                  <div style="font-size:12px;color:var(--muted);">Professor · Dept. of CSE (Tuesday Timeline)</div>
-                </div>
-                <span class="status-pill status-free">2 Free Windows</span>
-              </div>
-              <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;font-size:11.5px;">
-                <div
-                  style="padding:10px;border-radius:10px;background:var(--surface-warm);border:1px solid rgba(255,165,31,0.45);">
-                  <div style="font-family:var(--mono);font-size:10px;color:#9e5d00;">09:00–10:00</div>
-                  <div style="font-weight:600;margin-top:3px;">CS-3A · OS</div>
-                </div>
-                <div
-                  style="padding:10px;border-radius:10px;background:var(--surface-warm);border:1px solid rgba(255,165,31,0.45);">
-                  <div style="font-family:var(--mono);font-size:10px;color:#9e5d00;">10:00–11:00</div>
-                  <div style="font-weight:600;margin-top:3px;">CS-7B · Lab</div>
-                </div>
-                <div
-                  style="padding:10px;border-radius:10px;background:var(--surface-blue);border:1px solid rgba(0,74,173,0.35);">
-                  <div style="font-family:var(--mono);font-size:10px;color:var(--feeliq-blue);font-weight:700;">
-                    11:15–12:10</div>
-                  <div style="font-weight:700;color:var(--feeliq-blue);margin-top:3px;">✓ FREE</div>
-                </div>
-                <div
-                  style="padding:10px;border-radius:10px;background:var(--surface-blue);border:1px solid rgba(0,74,173,0.35);">
-                  <div style="font-family:var(--mono);font-size:10px;color:var(--feeliq-blue);font-weight:700;">
-                    02:00–03:00</div>
-                  <div style="font-weight:700;color:var(--feeliq-blue);margin-top:3px;">✓ FREE</div>
-                </div>
-              </div>
+            <div style="display:grid;place-items:center;" aria-hidden="true">
+              <dotlottie-wc src="https://lottie.host/79476d55-d454-405e-be44-b6258ddf22fc/nwiu1BNJIK.lottie" autoplay
+                loop style="display:block;width:300px;max-width:100%;height:300px;">
+              </dotlottie-wc>
             </div>
           </article>
 
@@ -2046,21 +1858,10 @@
                 their next scheduled class and assign the proxy in one click.
               </p>
             </div>
-            <div class="flat-panel">
-              <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-                <span class="deck-sym-tile">
-                  <svg width="13" height="13" viewBox="0 0 100 100" fill="none">
-                    <circle cx="50" cy="50" r="36" fill="#004AAD" />
-                  </svg>
-                </span>
-                <strong style="font-size:14px;">HOD Substitution Assistant</strong>
-                <span style="margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted);">Just
-                  now</span>
-              </div>
-              <p style="font-size:13px;color:var(--muted);line-height:1.5;">
-                Prof. R. Kulkarni is on leave for <strong>5th Sem CSE-B (DBMS · 11:15 AM)</strong>. <strong>Prof.
-                  Karthik M.</strong> is free until 2:00 PM and teaches DBMS.
-              </p>
+            <div style="display:grid;place-items:center;" aria-hidden="true">
+              <dotlottie-wc src="https://lottie.host/2cc9281a-31a2-4836-bb7a-e0b8db8b6fe5/D5KTJxUtC0.lottie" autoplay
+                loop style="display:block;width:300px;max-width:100%;height:300px;">
+              </dotlottie-wc>
             </div>
           </article>
         </div>
@@ -2075,7 +1876,8 @@
         <div>
           <h2 id="integrations-title" class="meet-first" style="line-height:1.15;">
             <span class="sym-chip">
-              <img src="/assets/feeliq-emblem.png" alt="" style="width:30px;height:30px;object-fit:contain;" aria-hidden="true" />
+              <img src="/assets/feeliq-emblem.png" alt="" style="width:30px;height:30px;object-fit:contain;"
+                aria-hidden="true" />
               <span>MCP</span>
             </span>
             <span>closes the loop across college tools.</span>
@@ -2221,104 +2023,6 @@
     </div>
 
     <!-- ======================================================================
-         8. BAND 7: CAMPUS-WIDE SYNC (FeelIQ Values & Ecosystem)
-         ====================================================================== -->
-    <div class="band-container">
-      <section aria-labelledby="mp-title">
-        <div class="split-header">
-          <div>
-            <div class="hero-kicker" style="margin-bottom:14px;">
-              <i aria-hidden="true"></i>
-              <span>Collaborative Growth · Live Campus Sync</span>
-            </div>
-            <h2 id="mp-title" class="display section-h2">
-              Your whole college,<br />in sync.
-            </h2>
-          </div>
-          <p class="section-lead" style="padding-top:34px;">
-            Connect HOD desks, the exam cell, department coordinators, and faculty portals to one verified source of
-            truth—so every room change and proxy is updated everywhere at once.
-          </p>
-        </div>
-
-        <div class="multiplayer-card">
-          <div>
-            <svg viewBox="0 0 460 280" width="100%" fill="none" aria-label="Flat 2D FeelIQ Campus Sync Network">
-              <rect x="24" y="20" width="412" height="240" rx="22" fill="#FFFFFF" stroke="#E2E8F2" stroke-width="1.5" />
-              <line x1="230" y1="68" x2="345" y2="140" stroke="#004AAD" stroke-width="2" stroke-dasharray="5 5" />
-              <line x1="345" y1="140" x2="230" y2="212" stroke="#FFA51F" stroke-width="2" stroke-dasharray="5 5" />
-              <line x1="230" y1="212" x2="115" y2="140" stroke="#004AAD" stroke-width="2" stroke-dasharray="5 5" />
-              <line x1="115" y1="140" x2="230" y2="68" stroke="#FFA51F" stroke-width="2" stroke-dasharray="5 5" />
-              <line x1="170" y1="140" x2="290" y2="140" stroke="#060606" stroke-opacity="0.15" stroke-width="1.5" />
-
-              <g transform="translate(178, 122)">
-                <rect width="104" height="36" rx="18" fill="#060606" />
-                <circle cx="18" cy="18" r="5" fill="#FFA51F" />
-                <text x="30" y="22" fill="#FFFFFF" font-family="JetBrains Mono, monospace" font-size="11"
-                  font-weight="600">FeelIQ MCP</text>
-              </g>
-
-              <g transform="translate(172, 42)">
-                <rect width="116" height="36" rx="18" fill="#EAF2FF" stroke="#004AAD" stroke-width="1.5" />
-                <circle cx="18" cy="18" r="5" fill="#004AAD" />
-                <text x="30" y="22" fill="#060606" font-family="Poppins, sans-serif" font-size="11.5"
-                  font-weight="600">HOD Desk</text>
-              </g>
-
-              <g transform="translate(298, 122)">
-                <rect width="116" height="36" rx="18" fill="#FFF7EB" stroke="#FFA51F" stroke-width="1.5" />
-                <circle cx="18" cy="18" r="5" fill="#FFA51F" />
-                <text x="30" y="22" fill="#060606" font-family="Poppins, sans-serif" font-size="11.5"
-                  font-weight="600">Exam Cell</text>
-              </g>
-
-              <g transform="translate(166, 202)">
-                <rect width="128" height="36" rx="18" fill="#EAF2FF" stroke="#004AAD" stroke-width="1.5" />
-                <circle cx="18" cy="18" r="5" fill="#004AAD" />
-                <text x="30" y="22" fill="#060606" font-family="Poppins, sans-serif" font-size="11.5"
-                  font-weight="600">Coordinator</text>
-              </g>
-
-              <g transform="translate(46, 122)">
-                <rect width="126" height="36" rx="18" fill="#F4F7FC" stroke="#060606" stroke-width="1.5" />
-                <circle cx="18" cy="18" r="5" fill="#060606" />
-                <text x="30" y="22" fill="#060606" font-family="Poppins, sans-serif" font-size="11.5"
-                  font-weight="600">Faculty Portal</text>
-              </g>
-            </svg>
-          </div>
-
-          <div class="mp-points">
-            <div>
-              <i class="mp-icon" style="border-radius:12px 0 0 12px;background:#004aad;" aria-hidden="true"></i>
-              <h3 style="font-size:16.5px;font-weight:700;margin-bottom:6px;">Real-time proxy sync</h3>
-              <p style="font-size:14px;line-height:1.55;color:var(--muted);">Assigned substitutions immediately update
-                availability across every department.</p>
-            </div>
-            <div>
-              <i class="mp-icon" style="border-radius:50%;background:#ffa51f;" aria-hidden="true"></i>
-              <h3 style="font-size:16.5px;font-weight:700;margin-bottom:6px;">Cross-dept visibility</h3>
-              <p style="font-size:14px;line-height:1.55;color:var(--muted);">See shared Math, Physics, and Humanities
-                faculty schedules across all branches.</p>
-            </div>
-            <div>
-              <i class="mp-icon" style="border-radius:50%;background:#004aad;" aria-hidden="true"></i>
-              <h3 style="font-size:16.5px;font-weight:700;margin-bottom:6px;">Dual-role excellence</h3>
-              <p style="font-size:14px;line-height:1.55;color:var(--muted);">Engineered with the same production rigor
-                powering FeelIQ’s flagship EdTech platforms.</p>
-            </div>
-            <div>
-              <i class="mp-icon" style="border-radius:0 12px 12px 0;background:#ffa51f;" aria-hidden="true"></i>
-              <h3 style="font-size:16.5px;font-weight:700;margin-bottom:6px;">One ask away</h3>
-              <p style="font-size:14px;line-height:1.55;color:var(--muted);">Any authorized staff member can query free
-                slots from web or MCP chat.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- ======================================================================
          10. BAND 9: DARK SECURITY SHIELD SECTION (FeelIQ Ethical Technology)
          ====================================================================== -->
     <div id="security" class="band-container">
@@ -2384,18 +2088,6 @@
             MCP-API Docs
           </a>
         </div>
-      </div>
-
-      <div class="final-scape-wrap" aria-hidden="true">
-        <svg viewBox="0 0 1360 170" width="100%" fill="none">
-          <rect x="60" y="96" width="170" height="74" rx="22" fill="#004AAD" />
-          <circle cx="290" cy="122" r="48" fill="#FFA51F" />
-          <rect x="370" y="72" width="190" height="98" rx="26" fill="#EAF2FF" stroke="#004AAD" stroke-width="2" />
-          <rect x="600" y="92" width="160" height="78" rx="39" fill="#004AAD" />
-          <circle cx="830" cy="116" r="54" fill="#FFF7EB" stroke="#FFA51F" stroke-width="2" />
-          <rect x="920" y="78" width="180" height="92" rx="24" fill="#FFA51F" />
-          <rect x="1130" y="100" width="170" height="70" rx="22" fill="#004AAD" />
-        </svg>
       </div>
     </section>
   </main>
