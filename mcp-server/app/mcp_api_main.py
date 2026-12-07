@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp.exceptions import ToolError
 
 from .admin_security import authenticate_mcp_key, current_mcp_key_id
-from .config import FRONTEND_ORIGIN
+from .config import CORS_ALLOWED_ORIGINS
 from .database import initialize_database
 from .mcp_openapi import build_openapi_schema, tool_result_payload
 from .mcp_server import mcp, mcp_http_app
@@ -39,7 +39,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in FRONTEND_ORIGIN.split(",") if origin.strip()],
+    allow_origins=[origin.strip() for origin in CORS_ALLOWED_ORIGINS.split(",") if origin.strip()],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],

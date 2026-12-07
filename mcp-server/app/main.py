@@ -15,7 +15,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from pydantic import BaseModel
 
-from .config import FRONTEND_ORIGIN, MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES
+from .config import CORS_ALLOWED_ORIGINS, MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES
 from .crop import CropDetectionError, decode_upload, detect_timetable_crop
 from .grid import GridDetectionError, analyze_table_grid
 from .ollama_client import OllamaError, ollama_status
@@ -58,7 +58,7 @@ app = FastAPI(
 )
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in FRONTEND_ORIGIN.split(",") if origin.strip()],
+    allow_origins=[origin.strip() for origin in CORS_ALLOWED_ORIGINS.split(",") if origin.strip()],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE"],

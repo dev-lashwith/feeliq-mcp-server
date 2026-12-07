@@ -90,7 +90,7 @@ From the project root in PowerShell:
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and set ADMIN_BOOTSTRAP_EMAIL and a unique ADMIN_BOOTSTRAP_PASSWORD (>= 12 chars)
 ollama pull minicpm-v4.6:latest
-docker compose up --build -d mcp-api admin-api
+docker compose up --build -d
 ```
 
 Useful Compose commands:
@@ -187,7 +187,7 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the local Ollama server. |
 | `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and faculty extraction. |
 | `OLLAMA_TIMEOUT_SECONDS` | `180` | Request timeout (seconds) for Ollama inference calls. |
-| `FRONTEND_ORIGIN` | `http://localhost:3000` | Comma-separated allowed CORS origins (localhost/127.0.0.1 regex also permitted). |
+| `CORS_ALLOWED_ORIGINS` | unset | Comma-separated extra CORS origins (`localhost`/`127.0.0.1` allowed automatically). |
 | `PDF_RENDER_DPI` | `200` | DPI used when rendering PDF pages to PNG. |
 | `MAX_PDF_PAGES` | `100` | Maximum allowed pages per uploaded PDF. |
 | `TIMETABLE_STORAGE_DIR` | `mcp-server/data` | Root directory for SQLite database, PDFs, rendered pages, and crops. |

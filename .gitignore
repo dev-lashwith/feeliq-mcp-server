@@ -3,10 +3,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-node_modules/
-.next/
-*.tsbuildinfo
-frontend/.env.local
 mcp-server/.env
 .env
 mcp-server/data/
