@@ -1,8 +1,8 @@
-# Timetable Analyzer — MCP Server
+# Timetable Analyzer — AI + MCP Server
 
-Timetable Analyzer is a local-first **Model Context Protocol (MCP)** server by **FeelIQ Technologies** for turning academic timetable PDFs and images into structured, reviewable, and exportable timetable data.
+Timetable Analyzer is a local-first **Model Context Protocol (MCP)** server by **FeelIQ Technologies** for turning academic timetable PDFs and images into structured, queryable, conflict-checked schedules and Excel workbooks.
 
-It retains source PDFs and rendered page images locally, detects timetable grids with OpenCV, extracts cell text and faculty legends using a local Ollama vision model (`minicpm-v4.6:latest`), tracks corrected and approved versions in SQLite, and exports Excel workbooks—all exposed over authenticated **MCP Streamable HTTP** and **REST tool wrappers**.
+It stores source PDFs and images locally, detects timetable grids with OpenCV (including tight/pre-cropped screenshots), extracts grid text via a digital-PDF fast path plus concurrent Ollama vision OCR (`minicpm-v4.6:latest`), extracts full header metadata, subjects, faculty legends, and subject-faculty relationships (`full-page-v2`), indexes normalized schedule slots into SQLite for instant free-faculty, free-room, workload, and clash queries, and exposes everything over authenticated **MCP Streamable HTTP** and **REST tool wrappers**.
 
 ---
 
@@ -12,26 +12,28 @@ The MCP runtime (`app.mcp_api_main:app`, port `8000`) and the local Admin Dashbo
 
 | Service / Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /` | Public | FeelIQ Technologies Timetable Analyzer landing page (`app/index.html`, assets at `/assets/*`). |
-| `GET /mcp/docs` | Public | Interactive Swagger UI for exploring and testing the MCP REST tool wrappers. |
-| `GET /openapi.json` | Public | OpenAPI 3.1 schema generated dynamically from the live FastMCP tool registry. |
-| `GET /health` | Public | Reports MCP server readiness, Ollama connectivity, and configured model status. |
-| `POST /mcp` | Bearer | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`). |
-| `POST /mcp/tools/{tool_name}` | Bearer | REST wrapper for invoking any registered MCP tool with JSON arguments. |
+| `GET /` | Public | FeelIQ Technologies Timetable Analyzer landing page (`app/index.html`, assets at `/assets/*`, favicon at `/favicon.ico`). |
+| `GET /mcp/docs` | Public | Interactive MCP API Reference with clickable AI client setup guides and macOS Terminal `Try` playground (`app/mcp_docs.html`). |
+| `GET /openapi.json` | Public | OpenAPI 3.1 schema generated dynamically from the live FastMCP tool registry (`mcp_openapi.py`). |
+| `GET /health` | Public | Server readiness, Ollama reachability, and configured model check. |
+| `POST /mcp` | Bearer | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`, `resources/read`, `prompts/get`). |
+| `POST /mcp/tools/{tool_name}` | Bearer | REST wrapper executing any registered MCP tool with JSON arguments. |
 | `GET /mcp/auth-check` | Bearer | Validates whether an `Authorization: Bearer <api-key>` token is active. |
-| `http://localhost:8001/` | Admin login | Separate Admin Dashboard (`app.admin_main:app`) for managing API users, MCP API keys, and usage metrics. |
+| `GET /api/pages/{page_id}/image` & `/crop` | Bearer | Returns a stored rendered source page PNG or cropped table PNG. |
+| `http://localhost:8001/` | Admin login | Admin Dashboard (`app.admin_main:app`) for managing API users, scoped/rate-limited API keys, metrics, and audit logs. |
 
-> **Note:** `/docs` and `/redoc` are disabled; Swagger UI is served at **`/mcp/docs`**.
+> **Note:** `/docs` and `/redoc` are disabled; the interactive API Reference is served at **`/mcp/docs`**. (Operational `System & Health` diagnostic endpoints stay active on the backend and `/openapi.json` while hidden from the `/mcp/docs` sidebar.)
 
 ---
 
 ## Technology Stack
 
-- **MCP & API Server:** Python, FastAPI, official `mcp` SDK (FastMCP Streamable HTTP)
-- **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`), positioned PDF text via PyMuPDF (`pymupdf`), optional Tesseract OCR for scanned pages
-- **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for crop & grid geometry detection
-- **Persistence:** SQLite (`timetable_analyzer.sqlite3`) with automatic numbered SQL migrations (`mcp-server/migrations/`)
-- **Export:** Excel (`.xlsx`) generation via `openpyxl`
+- **MCP & API Server:** Python, FastAPI, official `mcp` SDK (`FastMCP` Streamable HTTP)
+- **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`) with configurable thread concurrency (`OLLAMA_CONCURRENCY`), PyMuPDF (`pymupdf`) positioned digital PDF word mapping, optional Tesseract OCR fallback
+- **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for contour/Hough crop detection, perspective rectification, and merged-cell grid reconstruction
+- **Schedule Intelligence:** Deterministic timetable & multi-batch lab parser (`schedule_parser.py`) + cross-timetable query/clash engine (`schedule_queries.py`)
+- **Persistence:** SQLite (`timetable_analyzer.sqlite3`) with automatic numbered migrations (`mcp-server/migrations/0001`–`0004`)
+- **Export:** Single-table and consolidated 4-sheet `.xlsx` generation via `openpyxl`
 
 ---
 
@@ -63,7 +65,7 @@ uvicorn app.mcp_api_main:app --reload --port 8000
 
 Once running:
 - Landing page: `http://localhost:8000/`
-- MCP-API Swagger Docs: `http://localhost:8000/mcp/docs`
+- MCP API Reference & Playground: `http://localhost:8000/mcp/docs`
 - OpenAPI 3.1 JSON: `http://localhost:8000/openapi.json`
 - MCP Streamable HTTP endpoint: `http://localhost:8000/mcp`
 - Health check: `http://localhost:8000/health`
@@ -78,7 +80,7 @@ cd mcp-server
 uvicorn app.admin_main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Open `http://localhost:8001` to sign in, create API users, and issue or revoke MCP API keys.
+Open `http://localhost:8001` to sign in, create API users, and issue/revoke scoped MCP API keys.
 
 ---
 
@@ -101,41 +103,101 @@ docker compose logs -f admin-api
 docker compose down
 ```
 
-- Compose binds `mcp-api` (`8000`) and `admin-api` (`8001`) to `127.0.0.1` by default. To expose `mcp-api` on your local network, set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` (place it behind an HTTPS reverse proxy before exposing on untrusted networks; keep `admin-api` local).
+- Compose binds `mcp-api` (`8000`) and `admin-api` (`8001`) to `127.0.0.1` by default. To expose `mcp-api` on your local network, set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` (place behind an HTTPS reverse proxy on untrusted networks; keep `admin-api` local).
 - Persistent data (SQLite DB, API key hashes, usage logs, rendered pages, crops, and PDFs) is stored in the `timetable-data` Docker volume.
-- Drop PDFs into the root `mcp-inbox/` directory (mounted to `/inbox` inside `mcp-api`) to ingest them via `upload_pdf_from_inbox`.
+- Drop PDFs into `mcp-inbox/` (mounted to `/inbox` inside `mcp-api`) to ingest them via `upload_pdf_from_inbox`.
 
 ---
 
-## Connect an MCP Client
+## Connect AI Agents & Editors
 
-1. Open the Admin Dashboard at `http://localhost:8001`.
-2. Create an API user and click **Generate key**. Copy the secret immediately (it is shown only once and stored hashed).
-3. Configure your MCP client (Claude Desktop, Cursor, or any Streamable HTTP client) with the endpoint and Bearer header:
+1. Open the Admin Dashboard (`http://localhost:8001`), create an API user, choose a scope (`read`, `extract`, or `approve`), and generate an API key (`timetable_live_...`).
+2. Open **`http://localhost:8000/mcp/docs`** and click any app logo box (**Claude Code**, **Claude Desktop**, **Gemini CLI**, **OpenCode**, **Cursor**, **VS Code**, **Codex CLI**, **Windsurf**) to get its ready-to-copy command or config pre-filled with your server URL and key.
 
-```json
-{
-  "mcpServers": {
-    "timetable-analyzer": {
-      "type": "streamable-http",
-      "url": "http://localhost:8000/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
+### Client Quick Snippets
+
+- **Claude Code (`CLI / ~/.claude.json`):**
+  ```powershell
+  claude mcp add --transport http timetable-analyzer "http://localhost:8000/mcp" --header "Authorization: Bearer YOUR_API_KEY"
+  ```
+- **Claude Desktop (`claude_desktop_config.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "timetable-analyzer": {
+        "command": "npx",
+        "args": ["-y", "mcp-remote", "http://localhost:8000/mcp", "--header", "Authorization:Bearer YOUR_API_KEY"]
       }
     }
   }
-}
-```
+  ```
+- **Gemini CLI (`~/.gemini/settings.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "timetable-analyzer": {
+        "httpUrl": "http://localhost:8000/mcp",
+        "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+      }
+    }
+  }
+  ```
+- **OpenCode (`opencode.json`):**
+  ```json
+  {
+    "$schema": "https://opencode.ai/config.json",
+    "mcp": {
+      "servers": {
+        "timetable-analyzer": {
+          "type": "remote",
+          "url": "http://localhost:8000/mcp",
+          "enabled": true,
+          "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+        }
+      }
+    }
+  }
+  ```
+- **Cursor (`~/.cursor/mcp.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "timetable-analyzer": {
+        "url": "http://localhost:8000/mcp",
+        "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+      }
+    }
+  }
+  ```
+- **VS Code (`.vscode/mcp.json`):**
+  ```json
+  {
+    "servers": {
+      "timetable-analyzer": {
+        "type": "http",
+        "url": "http://localhost:8000/mcp",
+        "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+      }
+    }
+  }
+  ```
+- **Codex CLI (`~/.codex/config.toml`):**
+  ```toml
+  [mcp_servers.timetable-analyzer]
+  url = "http://localhost:8000/mcp"
+  http_headers = { "Authorization" = "Bearer YOUR_API_KEY" }
+  ```
+- **Windsurf (`~/.codeium/windsurf/mcp_config.json`):** uses `"serverUrl"` and `"headers"`.
 
 ### Calling Tools via REST Wrappers
 
-Every MCP tool is also exposed as `POST /mcp/tools/<tool-name>` and documented interactively at `http://localhost:8000/mcp/docs`:
+Every MCP tool is also exposed at `POST /mcp/tools/<tool-name>` and testable interactively on `/mcp/docs`:
 
 ```powershell
-curl.exe -X POST http://localhost:8000/mcp/tools/list_documents `
+curl.exe -X POST http://localhost:8000/mcp/tools/find_free_faculty `
   -H "Authorization: Bearer YOUR_API_KEY" `
   -H "Content-Type: application/json" `
-  -d "{}"
+  -d "{\"day\": \"Monday\", \"start_time\": \"09:00\"}"
 ```
 
 Verify an API key at any time:
@@ -147,51 +209,63 @@ curl.exe http://localhost:8000/mcp/auth-check `
 
 ---
 
-## Available MCP Tools
+## Available MCP Tools (27 Tools)
 
-| Tool | Purpose |
-| --- | --- |
-| `check_backend_status` | Check whether the server can reach Ollama and list installed models. |
-| `upload_pdf` | Upload a base64-encoded PDF, store it, render pages, and detect timetable crop candidates. |
-| `upload_image` | Upload a base64-encoded PNG/JPEG/WebP timetable image, detect crop/grid, and save it. |
-| `upload_pdf_from_inbox` | Store and process a PDF placed in `MCP_INBOX_DIR` (`mcp-inbox/`). |
-| `preview_image` | Preview detected crop and grid structure on a base64 image or PDF without saving it. |
-| `extract_image_or_pdf` | Run one-shot timetable extraction on a base64 image or PDF without saving the file. |
-| `list_documents` | List stored documents. |
-| `list_timetables` | List saved timetable pages along with crop review and verification status. |
-| `get_timetable` | Retrieve a saved timetable, source-page details, version history, and latest legend extraction. |
-| `get_page_image` | Return a saved `source` page or `crop` image as base64 PNG. |
-| `set_manual_crop` | Save manual crop coordinates (`x`, `y`, `width`, `height`) and optional metadata when auto-crop needs adjustment. |
-| `extract_timetable` | Run grid analysis, digital-PDF fast path, and concurrent Ollama cell extraction on a saved page crop. |
-| `analyze_faculty_table` | Extract full page header details, subjects, faculty legends, and subject-faculty relationships (`full-page-v2`). |
-| `save_timetable_corrections` | Save an edited timetable as a new corrected version (retaining the original AI extraction). |
-| `approve_timetable` | Approve a reviewed timetable version (optionally supplying updated table/metadata). |
-| `verify_faculty_extraction` | Mark the latest legend extraction as `verified` or `needs_review`. |
-| `delete_document` | Delete a stored document along with its pages, timetables, versions, and files. |
-| `delete_timetable` | Delete a saved timetable, its versions, extractions, and normalized slots. |
-| `reindex_schedules` | Rebuild normalized schedule slots across all extracted timetable versions. |
-| `query_timetable_slots` | Filter normalized schedule slots by day, time window, semester, section, subject, room, or faculty. |
-| `find_free_faculty` | Find faculty members without a scheduled class during a given day and time window. |
-| `find_free_rooms` | Find unoccupied classrooms and labs during a given day and time window. |
-| `get_faculty_schedule` | Return a faculty member's weekly or single-day schedule and total hours. |
-| `get_weekly_workload_audit` | Aggregate weekly sessions and teaching hours per faculty member. |
-| `detect_schedule_clashes` | Detect faculty double-bookings, room collisions, and unmapped subject slots. |
-| `export_timetable` | Export a single validated timetable JSON payload to an Excel (`.xlsx`) workbook (base64). |
-| `export_campus_schedule_report` | Export a 4-sheet consolidated Excel workbook (Overview, Master Schedule, Workload, Clashes) as base64. |
+### Ingestion & Documents
+| Tool | Scope | Purpose |
+| --- | --- | --- |
+| `upload_pdf` | `extract` | Upload a base64 PDF, render pages, detect crops, auto-fill header metadata, and detect SHA-256 duplicates. |
+| `upload_image` | `extract` | Upload a base64 PNG/JPEG/WebP timetable image, detect crop/grid, and store it. |
+| `upload_pdf_from_inbox` | `extract` | Store and process a PDF placed in `MCP_INBOX_DIR` (`mcp-inbox/`). |
+| `list_documents` | `read` | List stored PDF and image documents. |
+| `delete_document` | `approve` | Delete a document along with its pages, timetables, versions, slots, and stored files. |
 
-### MCP Resources & Prompts
+### Extraction & Verification
+| Tool | Scope | Purpose |
+| --- | --- | --- |
+| `preview_image` | `read` | Preview detected crop and grid structure on a base64 image or PDF without saving. |
+| `extract_image_or_pdf` | `extract` | Run one-shot timetable extraction on a base64 image or PDF without saving. |
+| `list_timetables` | `read` | List saved timetable pages along with crop review and verification status. |
+| `get_timetable` | `read` | Retrieve a saved timetable, source-page details, version history, and latest legend extraction. |
+| `get_page_image` | `read` | Return a saved `source` page or `crop` image as base64 PNG. |
+| `set_manual_crop` | `extract` | Save manual crop coordinates (`x`, `y`, `width`, `height`) and optional metadata. |
+| `extract_timetable` | `extract` | Run grid reconstruction, digital-PDF fast path, and concurrent Ollama OCR on a saved crop and sync schedule slots. |
+| `analyze_faculty_table` | `extract` | Extract header metadata, subjects, faculty legends, and subject-faculty-batch-room relationships (`full-page-v2`). |
+| `save_timetable_corrections` | `extract` | Save an edited timetable as a new `corrected` version (preserving `ai_original`) and re-sync slots. |
+| `approve_timetable` | `approve` | Approve a reviewed timetable version (optionally supplying edited table/metadata) and re-sync slots. |
+| `verify_faculty_extraction` | `approve` | Mark the latest legend extraction as `verified` or `needs_review` and re-link schedule slots. |
+| `delete_timetable` | `approve` | Delete a saved timetable, its versions, legend extractions, and normalized slots. |
 
+### Schedule Intelligence & Clash Audit
+| Tool | Scope | Purpose |
+| --- | --- | --- |
+| `reindex_schedules` | `extract` | Rebuild normalized `schedule_slots` across all stored timetable versions. |
+| `query_timetable_slots` | `read` | Filter schedule slots by day, time window, semester, section, stream, subject, room, or faculty. |
+| `find_free_faculty` | `read` | Find faculty members without a scheduled class during a given day and time window (for proxy duty). |
+| `find_free_rooms` | `read` | Find unoccupied classrooms and labs during a given day and time window. |
+| `get_faculty_schedule` | `read` | Return a faculty member's weekly or single-day schedule and total scheduled hours. |
+| `get_weekly_workload_audit` | `read` | Aggregate weekly sessions and teaching hours per faculty member across stored timetables. |
+| `detect_schedule_clashes` | `read` | Detect faculty double-bookings, room/lab collisions, and unmapped subject slots. |
+
+### Workbook Exports & Diagnostics
+| Tool | Scope | Purpose |
+| --- | --- | --- |
+| `export_timetable` | `read` | Export a single validated timetable JSON payload to an Excel (`.xlsx`) workbook (base64). |
+| `export_campus_schedule_report` | `read` | Export a consolidated 4-sheet `.xlsx` report (`Timetables Overview`, `Master Schedule`, `Faculty Workload`, `Clash Audit`). |
+| `check_backend_status` | `read` | Backend/admin diagnostic checking Ollama reachability and installed vision models. |
+
+### MCP Resources, Prompts & Key Governance
 - **Resources:** `timetable://list`, `timetable://{timetable_id}`, `schedule://clashes`, `schedule://workload`
 - **Prompts:** `audit_campus_schedules`, `find_proxy_teacher`
-- **API Key Scopes & Rate Limits:** Keys generated in the Admin Dashboard support `read`, `extract`, or `approve` scopes and optional per-key per-minute rate limits (`MCP_RATE_LIMIT_PER_MIN`, default `120`).
+- **API Key Scopes & Rate Limits:** Keys enforce hierarchical scopes (`read` < `extract` < `approve`) and a configurable per-key sliding-window limit (`MCP_RATE_LIMIT_PER_MIN`, returning HTTP `429` with `Retry-After` when exceeded).
 
 ### Typical Workflow
 
-1. Call `check_backend_status` to confirm Ollama and `minicpm-v4.6:latest` are ready.
-2. Upload a timetable PDF via `upload_pdf` or `upload_pdf_from_inbox` -> receive `document_id`, `page_id`, `timetable_id`, and `crop_status`.
-3. If `crop_status` is `review_required`, inspect the image via `get_page_image` and adjust via `set_manual_crop`.
-4. Run `extract_timetable(timetable_id)` to extract the timetable matrix, then `analyze_faculty_table(timetable_id)` to extract faculty legends from the full page.
-5. Review or edit via `save_timetable_corrections`, finalize with `approve_timetable` / `verify_faculty_extraction`, and export with `export_timetable`.
+1. Ingest a PDF or image via `upload_pdf`, `upload_pdf_from_inbox`, or `upload_image` -> receive `document_id`, `page_id`, `timetable_id`, auto-parsed `metadata`, and `crop_status`.
+2. If `crop_status` is `review_required`, inspect the page with `get_page_image` and adjust via `set_manual_crop`.
+3. Run `extract_timetable(timetable_id)` for the grid matrix and `analyze_faculty_table(timetable_id)` for full-page subjects, faculty, and relationships.
+4. Review or finalize with `save_timetable_corrections`, `approve_timetable`, and `verify_faculty_extraction` (each automatically updates normalized `schedule_slots`).
+5. Query live campus schedules with `find_free_faculty`, `find_free_rooms`, `detect_schedule_clashes`, `get_weekly_workload_audit`, or export everything with `export_campus_schedule_report`.
 
 ---
 
@@ -202,7 +276,7 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the local Ollama server. |
-| `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and faculty extraction. |
+| `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and legend extraction. |
 | `OLLAMA_TIMEOUT_SECONDS` | `180` | Request timeout (seconds) for Ollama inference calls. |
 | `OLLAMA_CONCURRENCY` | `4` | Concurrent worker threads used during cell vision transcription. |
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | Default sliding-window request limit per API key per minute (`0` disables). |
@@ -220,16 +294,20 @@ Upload limits enforced by the server: **20 MB** max upload size and **40 megapix
 
 ## Local Storage & Migrations
 
-On startup, `initialize_database()` creates `timetable_analyzer.sqlite3` under `TIMETABLE_STORAGE_DIR` and applies numbered migrations from `mcp-server/migrations/` (`0001_document_timetable_store.sql`, `0002_admin_and_api_access.sql`).
+On startup, `initialize_database()` creates `timetable_analyzer.sqlite3` under `TIMETABLE_STORAGE_DIR` and applies numbered migrations from `mcp-server/migrations/`:
+
+1. `0001_document_timetable_store.sql` — `documents`, `pages`, `timetables`, `timetable_versions`, `page_extractions`, `verification_log`
+2. `0002_admin_and_api_access.sql` — `admin_users`, `admin_sessions`, `api_users`, `api_keys`, `api_activity`, `admin_audit`
+3. `0003_schedule_slots.sql` — `schedule_slots` (normalized schedule index with `ON DELETE CASCADE`)
+4. `0004_key_scopes_and_limits.sql` — `api_keys.scope` (`read`/`extract`/`approve`) and `api_keys.rate_limit_per_min`
 
 ```text
 mcp-server/data/
 ├── timetable_analyzer.sqlite3
 └── <document-id>/
-    ├── original.pdf
+    ├── original.pdf          # Present for PDF uploads
     ├── pages/
-    │   ├── page_0001.png
-    │   └── page_0002.png
+    │   └── page_0001.png
     └── crops/
         └── page_0001.png
 ```
@@ -250,7 +328,7 @@ python -m pytest
 ## Troubleshooting & Known Limitations
 
 - **Ollama unavailable / model missing:** Ensure Ollama is running (`ollama serve`), `OLLAMA_BASE_URL` is reachable, and `ollama list` includes `minicpm-v4.6:latest` (check `http://localhost:8000/health`).
-- **401 Unauthorized on `/mcp` or `/mcp/tools/*`:** Verify the `Authorization: Bearer <api-key>` header using `GET /mcp/auth-check` or the **Test key** action in the Admin Dashboard (`http://localhost:8001`).
-- **Crop detection misses borderless/skewed grids:** OpenCV detection works best on ruled tables; use `set_manual_crop` to supply exact coordinates, keeping separate faculty legends outside the timetable crop.
-- **Scanned PDFs:** Install Tesseract OCR and ensure `tesseract` is on `PATH` for OCR cues; without it, extraction relies on full-page vision and geometric cues.
-- **Excel export:** Preserves cell text, dimensions, and merge geometry (`rowspan`/`colspan`), not the visual styling of the original PDF.
+- **401 Unauthorized / 429 Rate Limit on `/mcp` or `/mcp/tools/*`:** Verify the `Authorization: Bearer <api-key>` header and key scope using `GET /mcp/auth-check` or the **Test key** action in the Admin Dashboard (`http://localhost:8001`).
+- **Crop detection on borderless vs pre-cropped images:** OpenCV detection works best on ruled tables and supports full-image fallback on tight pre-cropped tables (`_full_image_crop_if_valid_grid`); use `set_manual_crop` if a layout is skewed or borderless, keeping separate faculty legends outside the crop.
+- **Scanned PDFs:** Install Tesseract OCR and ensure `tesseract` is on `PATH` for OCR cues; digital PDFs automatically use positioned PyMuPDF words to skip Ollama on matched grid cells.
+- **Excel export:** Preserves cell text, dimensions, merge geometry (`rowspan`/`colspan`), and consolidated campus audit sheets, not the visual colors/fonts of the original PDF.
