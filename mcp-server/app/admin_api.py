@@ -46,6 +46,8 @@ class KeyCreate(BaseModel):
     user_id: str
     name: str = Field(min_length=1, max_length=100)
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    scope: str = Field(default="approve", pattern="^(read|extract|approve)$")
+    rate_limit_per_min: int | None = Field(default=None, ge=1, le=10000)
 
 
 class KeyTestRequest(BaseModel):
@@ -265,8 +267,8 @@ async def list_keys(
     with database() as connection:
         rows = connection.execute(
             f"""SELECT k.id, k.user_id, u.name AS user_name, u.email AS user_email,
-                       k.name, k.key_prefix, k.status, k.usage_count, k.expires_at,
-                       k.last_used_at, k.created_at, k.revoked_at
+                       k.name, k.key_prefix, k.status, k.scope, k.rate_limit_per_min,
+                       k.usage_count, k.expires_at, k.last_used_at, k.created_at, k.revoked_at
                 FROM api_keys k JOIN api_users u ON u.id = k.user_id {where}
                 ORDER BY k.created_at DESC""",
             params,
@@ -285,7 +287,8 @@ async def test_key(payload: KeyTestRequest, admin: dict = Depends(_require_admin
         }
     with database() as connection:
         row = connection.execute(
-            """SELECT k.name AS key_name, k.key_prefix, k.expires_at, u.name AS user_name, u.email AS user_email
+            """SELECT k.name AS key_name, k.key_prefix, k.scope, k.rate_limit_per_min, k.expires_at,
+                      u.name AS user_name, u.email AS user_email
                FROM api_keys k JOIN api_users u ON u.id = k.user_id WHERE k.id = ? AND u.id = ?""",
             (authenticated["key_id"], authenticated["user_id"]),
         ).fetchone()
@@ -313,9 +316,9 @@ async def create_key(payload: KeyCreate, admin: dict = Depends(_require_admin)) 
     expires_at = utc_stamp(utc_now() + timedelta(days=payload.expires_in_days)) if payload.expires_in_days else None
     with database() as connection:
         connection.execute(
-            """INSERT INTO api_keys(id, user_id, name, key_prefix, key_hash, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (key_id, payload.user_id, name, prefix, token_hash(secret), expires_at),
+            """INSERT INTO api_keys(id, user_id, name, key_prefix, key_hash, expires_at, scope, rate_limit_per_min)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (key_id, payload.user_id, name, prefix, token_hash(secret), expires_at, payload.scope, payload.rate_limit_per_min),
         )
     audit_admin_action(admin["id"], "api_key.created", "api_key", key_id)
     return {
@@ -324,6 +327,8 @@ async def create_key(payload: KeyCreate, admin: dict = Depends(_require_admin)) 
         "name": name,
         "key_prefix": prefix,
         "api_key": secret,
+        "scope": payload.scope,
+        "rate_limit_per_min": payload.rate_limit_per_min,
         "expires_at": expires_at,
         "created_at": utc_stamp(),
         "message": "Copy this key now. Its secret is shown only once.",

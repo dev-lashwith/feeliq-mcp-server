@@ -6,6 +6,7 @@ import numpy as np
 
 from .grid import analyze_table_grid
 from .ollama_client import OllamaError, extract_cell_texts
+from .page_analysis import map_pdf_words_to_cells
 from .validation import apply_cell_texts, validate_and_complete_table
 
 
@@ -21,9 +22,25 @@ def decode_model_json(content: str) -> Any:
         raise OllamaError(f"The model response was not valid JSON near character {error.pos}.") from error
 
 
-async def extract_table_from_crop(image: np.ndarray, metadata: dict | None = None) -> tuple[dict, list[str], float]:
+async def extract_table_from_crop(
+    image: np.ndarray,
+    metadata: dict | None = None,
+    *,
+    ocr_layout: dict | None = None,
+    crop_box: dict | None = None,
+) -> tuple[dict, list[str], float]:
     grid = analyze_table_grid(image)
-    content = await extract_cell_texts(grid.image, grid.cells)
+    prefilled: dict[int, str] = {}
+    if ocr_layout and crop_box:
+        expected_h = int(crop_box.get("height", 0))
+        expected_w = int(crop_box.get("width", 0))
+        actual_h, actual_w = grid.image.shape[:2]
+        if abs(actual_h - expected_h) <= 4 and abs(actual_w - expected_w) <= 4:
+            prefilled = map_pdf_words_to_cells(ocr_layout, crop_box, grid.cells)
+    if prefilled:
+        content = await extract_cell_texts(grid.image, grid.cells, prefilled_texts=prefilled)
+    else:
+        content = await extract_cell_texts(grid.image, grid.cells)
     raw_texts = decode_model_json(content)
     geometry = {
         "row_count": grid.row_count,

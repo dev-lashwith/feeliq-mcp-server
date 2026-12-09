@@ -9,6 +9,8 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "minicpm-v4.6:latest").strip() or "minicpm-v4.6:latest"
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180"))
+OLLAMA_CONCURRENCY = max(1, int(os.getenv("OLLAMA_CONCURRENCY", "4")))
+MCP_RATE_LIMIT_PER_MIN = max(0, int(os.getenv("MCP_RATE_LIMIT_PER_MIN", "120")))
 CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "")
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000

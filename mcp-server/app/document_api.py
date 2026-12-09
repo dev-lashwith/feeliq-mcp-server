@@ -13,12 +13,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, OLLAMA_MODEL, PDF_RENDER_DPI, STORAGE_ROOT
-from .crop import CropDetectionError, _render_pdf_page, detect_timetable_crop, is_pdf
+from .crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
 from .database import database
 from .grid import GridDetectionError, analyze_table_grid
 from .ollama_client import OllamaError, extract_page_entities
-from .page_analysis import analyze_page_layout, normalize_page_extraction
+from .page_analysis import analyze_page_layout, extract_page_metadata_hints, normalize_page_extraction
 from .processing import extract_table_from_crop
+from .schedule_parser import sync_timetable_schedule
 from .validation import TableValidationError, validate_and_complete_table
 
 
@@ -90,7 +91,7 @@ def _get_timetable_row(timetable_id: str):
         row = connection.execute(
             """SELECT t.id AS timetable_id, t.page_id, t.metadata_json, p.document_id,
                       p.page_number, p.image_path, p.crop_path, p.crop_json,
-                      p.crop_confidence, p.crop_status, p.width, p.height,
+                      p.crop_confidence, p.crop_status, p.width, p.height, p.ocr_json,
                       d.filename, d.storage_dir
                FROM timetables t JOIN pages p ON p.id = t.page_id
                JOIN documents d ON d.id = p.document_id WHERE t.id = ?""",
@@ -99,6 +100,109 @@ def _get_timetable_row(timetable_id: str):
     if not row:
         raise HTTPException(status_code=404, detail="Timetable not found.")
     return row
+
+
+def _safe_remove_storage_dir(storage_dir: str) -> None:
+    root = STORAGE_ROOT.resolve()
+    target = Path(storage_dir).resolve()
+    if target != root and root in target.parents and target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+
+
+def _merge_metadata_defaults(existing: dict, hints: dict) -> dict:
+    merged = dict(existing)
+    for key in ("class_name", "stream", "section", "semester", "academic_session", "room"):
+        if not merged.get(key) and hints.get(key):
+            cleaned = " ".join(str(hints[key]).split())
+            if cleaned:
+                merged[key] = cleaned[: (40 if key == "semester" else 80)]
+    return merged
+
+
+def _find_duplicate_document_id(sha256_digest: str) -> str | None:
+    with database() as connection:
+        row = connection.execute(
+            "SELECT id FROM documents WHERE sha256 = ? ORDER BY uploaded_at ASC LIMIT 1",
+            (sha256_digest,),
+        ).fetchone()
+    return row["id"] if row else None
+
+
+def _save_rendered_page(
+    *,
+    index: int,
+    image,
+    pdf_page,
+    document_id: str,
+    document_dir: Path,
+    page_dir: Path,
+    crop_dir: Path,
+    metadata: dict,
+    filename: str,
+    sha256_digest: str,
+    page_count: int,
+) -> dict:
+    height, width = image.shape[:2]
+    if height * width > MAX_IMAGE_PIXELS:
+        raise HTTPException(status_code=413, detail=f"Rendered page {index + 1} exceeds the 40 megapixel limit.")
+    page_id = str(uuid.uuid4())
+    image_path = page_dir / f"page_{index + 1:04d}.png"
+    if not cv2.imwrite(str(image_path), image):
+        raise HTTPException(status_code=500, detail=f"Could not save rendered page {index + 1}.")
+    layout = analyze_page_layout(image, pdf_page)
+    crop_path = None
+    crop_json = None
+    crop_confidence = None
+    crop_status = "not_found"
+    timetable_id = None
+    grid_info = None
+    try:
+        crop = detect_timetable_crop(image, layout["words"])
+        crop_path = crop_dir / f"page_{index + 1:04d}.png"
+        if not cv2.imwrite(str(crop_path), crop.image):
+            raise HTTPException(status_code=500, detail=f"Could not save page {index + 1}'s crop.")
+        crop_json = {"x": crop.x, "y": crop.y, "width": crop.width, "height": crop.height}
+        crop_confidence = crop.confidence
+        crop_status = "review_required" if crop.review_required else "detected"
+        try:
+            grid = analyze_table_grid(crop.image)
+            grid_info = {
+                "row_count": grid.row_count, "column_count": grid.column_count,
+                "cell_count": len(grid.cells), "width": grid.image.shape[1], "height": grid.image.shape[0],
+                "column_widths": grid.column_widths, "row_heights": grid.row_heights,
+            }
+        except GridDetectionError:
+            crop_status = "review_required"
+    except CropDetectionError:
+        pass
+
+    with database() as connection:
+        if index == 0:
+            connection.execute(
+                """INSERT INTO documents(id, filename, storage_dir, sha256, page_count)
+                   VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING""",
+                (document_id, filename, str(document_dir), sha256_digest, page_count),
+            )
+        connection.execute(
+            """INSERT INTO pages(id, document_id, page_number, image_path, width, height,
+               crop_path, crop_json, crop_confidence, crop_status, ocr_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (page_id, document_id, index + 1, str(image_path), width, height,
+             str(crop_path) if crop_path else None, json.dumps(crop_json) if crop_json else None,
+             crop_confidence, crop_status, json.dumps(layout, ensure_ascii=False)),
+        )
+    if crop_path:
+        inferred = extract_page_metadata_hints(layout.get("text", ""))
+        effective_metadata = _merge_metadata_defaults(metadata, inferred)
+        timetable_id = _ensure_timetable(page_id, effective_metadata)
+    return {
+        "id": page_id, "page_number": index + 1, "width": width, "height": height,
+        "crop": crop_json, "crop_confidence": crop_confidence, "crop_status": crop_status,
+        "grid": grid_info,
+        "image_url": f"/api/pages/{page_id}/image",
+        "crop_url": f"/api/pages/{page_id}/crop" if crop_path else None,
+        "timetable_id": timetable_id,
+    }
 
 
 def _latest_version(connection, timetable_id: str, source: str | None = None):
@@ -178,6 +282,8 @@ async def upload_document(
     except Exception as error:
         raise HTTPException(status_code=422, detail="The uploaded PDF could not be opened.") from error
 
+    sha256_digest = hashlib.sha256(data).hexdigest()
+    duplicate_of = _find_duplicate_document_id(sha256_digest)
     document_id = str(uuid.uuid4())
     document_dir = STORAGE_ROOT / document_id
     page_dir, crop_dir = document_dir / "pages", document_dir / "crops"
@@ -205,64 +311,21 @@ async def upload_document(
         for index in range(page_count):
             pdf_page = source_pdf.load_page(index)
             image = _render_pdf_page(pdf_page, PDF_RENDER_DPI / 72)
-            height, width = image.shape[:2]
-            if height * width > MAX_IMAGE_PIXELS:
-                raise HTTPException(status_code=413, detail=f"Rendered page {index + 1} exceeds the 40 megapixel limit.")
-            page_id = str(uuid.uuid4())
-            image_path = page_dir / f"page_{index + 1:04d}.png"
-            if not cv2.imwrite(str(image_path), image):
-                raise HTTPException(status_code=500, detail=f"Could not save rendered page {index + 1}.")
-            layout = analyze_page_layout(image, pdf_page)
-            crop_path = None
-            crop_json = None
-            crop_confidence = None
-            crop_status = "not_found"
-            timetable_id = None
-            grid_info = None
-            try:
-                crop = detect_timetable_crop(image, layout["words"])
-                crop_path = crop_dir / f"page_{index + 1:04d}.png"
-                if not cv2.imwrite(str(crop_path), crop.image):
-                    raise HTTPException(status_code=500, detail=f"Could not save page {index + 1}'s crop.")
-                crop_json = {"x": crop.x, "y": crop.y, "width": crop.width, "height": crop.height}
-                crop_confidence = crop.confidence
-                crop_status = "review_required" if crop.review_required else "detected"
-                try:
-                    grid = analyze_table_grid(crop.image)
-                    grid_info = {
-                        "row_count": grid.row_count, "column_count": grid.column_count,
-                        "cell_count": len(grid.cells), "width": grid.image.shape[1], "height": grid.image.shape[0],
-                        "column_widths": grid.column_widths, "row_heights": grid.row_heights,
-                    }
-                except GridDetectionError:
-                    crop_status = "review_required"
-            except CropDetectionError:
-                pass
-
-            with database() as connection:
-                connection.execute(
-                    """INSERT INTO documents(id, filename, storage_dir, sha256, page_count)
-                       VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING""",
-                    (document_id, filename, str(document_dir), hashlib.sha256(data).hexdigest(), page_count),
-                ) if index == 0 else None
-                connection.execute(
-                    """INSERT INTO pages(id, document_id, page_number, image_path, width, height,
-                       crop_path, crop_json, crop_confidence, crop_status, ocr_json)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (page_id, document_id, index + 1, str(image_path), width, height,
-                     str(crop_path) if crop_path else None, json.dumps(crop_json) if crop_json else None,
-                     crop_confidence, crop_status, json.dumps(layout, ensure_ascii=False)),
+            page_results.append(
+                _save_rendered_page(
+                    index=index,
+                    image=image,
+                    pdf_page=pdf_page,
+                    document_id=document_id,
+                    document_dir=document_dir,
+                    page_dir=page_dir,
+                    crop_dir=crop_dir,
+                    metadata=metadata,
+                    filename=filename,
+                    sha256_digest=sha256_digest,
+                    page_count=page_count,
                 )
-            if crop_path:
-                timetable_id = _ensure_timetable(page_id, metadata)
-            page_results.append({
-                "id": page_id, "page_number": index + 1, "width": width, "height": height,
-                "crop": crop_json, "crop_confidence": crop_confidence, "crop_status": crop_status,
-                "grid": grid_info,
-                "image_url": f"/api/pages/{page_id}/image",
-                "crop_url": f"/api/pages/{page_id}/crop" if crop_path else None,
-                "timetable_id": timetable_id,
-            })
+            )
     except Exception:
         source_pdf.close()
         with database() as connection:
@@ -275,7 +338,137 @@ async def upload_document(
 
     return {
         "id": document_id, "filename": filename, "page_count": page_count,
-        "original_pdf_stored": True, "pages": page_results,
+        "original_pdf_stored": True, "duplicate_of": duplicate_of, "pages": page_results,
+    }
+
+
+@router.post(
+    "/documents/upload-image",
+    tags=["Documents"],
+    summary="Upload an image timetable and detect its crop",
+    description="Accepts a PNG, JPEG, or WebP timetable image, runs automatic crop and grid detection, and stores it in the saved timetable workflow.",
+)
+async def upload_image_document(
+    file: UploadFile = File(...),
+    class_name: str | None = Form(None),
+    stream: str | None = Form(None),
+    section: str | None = Form(None),
+    semester: str | None = Form(None),
+    academic_session: str | None = Form(None),
+    room: str | None = Form(None),
+) -> dict:
+    metadata = _metadata(class_name, stream, section, semester, academic_session, room)
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File is too large. Maximum upload size is 20 MB.")
+    if not data:
+        raise HTTPException(status_code=400, detail="Choose an image first.")
+    if is_pdf(data):
+        raise HTTPException(status_code=415, detail="Use PDF upload for PDF documents; this endpoint expects an image.")
+    try:
+        image = decode_image(data)
+    except CropDetectionError as error:
+        raise HTTPException(status_code=415, detail=str(error)) from error
+    if image.shape[0] * image.shape[1] > MAX_IMAGE_PIXELS:
+        raise HTTPException(status_code=413, detail="Image dimensions are too large. Maximum is 40 megapixels.")
+
+    sha256_digest = hashlib.sha256(data).hexdigest()
+    duplicate_of = _find_duplicate_document_id(sha256_digest)
+    document_id = str(uuid.uuid4())
+    document_dir = STORAGE_ROOT / document_id
+    page_dir, crop_dir = document_dir / "pages", document_dir / "crops"
+    page_dir.mkdir(parents=True, exist_ok=True)
+    crop_dir.mkdir(parents=True, exist_ok=True)
+    filename = Path(str(file.filename or "timetable.png").replace("\\", "/")).name or "timetable.png"
+    try:
+        page_result = _save_rendered_page(
+            index=0,
+            image=image,
+            pdf_page=None,
+            document_id=document_id,
+            document_dir=document_dir,
+            page_dir=page_dir,
+            crop_dir=crop_dir,
+            metadata=metadata,
+            filename=filename,
+            sha256_digest=sha256_digest,
+            page_count=1,
+        )
+    except Exception:
+        with database() as connection:
+            connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        shutil.rmtree(document_dir, ignore_errors=True)
+        raise
+
+    return {
+        "id": document_id, "filename": filename, "page_count": 1,
+        "original_pdf_stored": False, "duplicate_of": duplicate_of, "pages": [page_result],
+    }
+
+
+@router.delete(
+    "/documents/{document_id}",
+    tags=["Documents"],
+    summary="Delete a stored document and its saved artifacts",
+    description="Deletes the document, its pages, timetables, versions, extractions, and stored files.",
+)
+async def delete_document(document_id: str) -> dict:
+    with database() as connection:
+        doc = connection.execute(
+            "SELECT id, filename, storage_dir FROM documents WHERE id = ?", (document_id,)
+        ).fetchone()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        page_count = connection.execute(
+            "SELECT COUNT(*) AS count FROM pages WHERE document_id = ?", (document_id,)
+        ).fetchone()["count"]
+        timetable_count = connection.execute(
+            """SELECT COUNT(*) AS count FROM timetables t
+               JOIN pages p ON p.id = t.page_id WHERE p.document_id = ?""",
+            (document_id,),
+        ).fetchone()["count"]
+        connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+    _safe_remove_storage_dir(doc["storage_dir"])
+    return {
+        "deleted": True,
+        "document_id": document_id,
+        "filename": doc["filename"],
+        "deleted_pages": page_count,
+        "deleted_timetables": timetable_count,
+    }
+
+
+@router.delete(
+    "/timetables/{timetable_id}",
+    tags=["Timetables"],
+    summary="Delete a timetable and its extracted versions",
+    description="Deletes the timetable record, versions, faculty extractions, and resets the source page crop state.",
+)
+async def delete_timetable(timetable_id: str) -> dict:
+    row = _get_timetable_row(timetable_id)
+    with database() as connection:
+        version_count = connection.execute(
+            "SELECT COUNT(*) AS count FROM timetable_versions WHERE timetable_id = ?", (timetable_id,)
+        ).fetchone()["count"]
+        extraction_count = connection.execute(
+            "SELECT COUNT(*) AS count FROM page_extractions WHERE timetable_id = ?", (timetable_id,)
+        ).fetchone()["count"]
+        connection.execute("DELETE FROM timetables WHERE id = ?", (timetable_id,))
+        connection.execute(
+            "UPDATE pages SET crop_path = NULL, crop_json = NULL, crop_confidence = NULL, crop_status = 'not_found' WHERE id = ?",
+            (row["page_id"],),
+        )
+    if row["crop_path"]:
+        crop_file = Path(row["crop_path"]).resolve()
+        root = STORAGE_ROOT.resolve()
+        if root in crop_file.parents and crop_file.is_file():
+            crop_file.unlink(missing_ok=True)
+    return {
+        "deleted": True,
+        "timetable_id": timetable_id,
+        "page_id": row["page_id"],
+        "deleted_versions": version_count,
+        "deleted_extractions": extraction_count,
     }
 
 
@@ -431,8 +624,20 @@ async def extract_timetable(timetable_id: str) -> dict:
     image = cv2.imread(row["crop_path"])
     if image is None:
         raise HTTPException(status_code=500, detail="Could not read the saved timetable crop.")
+    ocr_layout = None
+    if row["ocr_json"]:
+        try:
+            ocr_layout = json.loads(row["ocr_json"])
+        except ValueError:
+            ocr_layout = None
+    crop_box = json.loads(row["crop_json"]) if row["crop_json"] else None
     try:
-        table, warnings, confidence = await extract_table_from_crop(image, json.loads(row["metadata_json"]))
+        table, warnings, confidence = await extract_table_from_crop(
+            image,
+            json.loads(row["metadata_json"]),
+            ocr_layout=ocr_layout,
+            crop_box=crop_box,
+        )
     except (GridDetectionError, TableValidationError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except OllamaError as error:
@@ -447,6 +652,7 @@ async def extract_timetable(timetable_id: str) -> dict:
                VALUES (?, ?, 'ai_original', 'unverified', ?, ?)""",
             (timetable_id, version_number, confidence, json.dumps(table, ensure_ascii=False)),
         )
+    sync_timetable_schedule(timetable_id)
     return {"table": table, "original_extraction": table, "version": version_number,
             "verification_status": "unverified", "confidence": confidence,
             "validation": {"valid": True, "errors": [], "warnings": warnings}}
@@ -487,6 +693,7 @@ async def save_corrected_timetable(timetable_id: str, payload: dict = Body(...))
             "INSERT INTO verification_log(timetable_id, item_type, status, details_json) VALUES (?, 'timetable', 'reviewed', ?)",
             (timetable_id, json.dumps({"version": version_number})),
         )
+    sync_timetable_schedule(timetable_id)
     return {"table": checked, "version": version_number, "verification_status": "reviewed", "warnings": warnings}
 
 
@@ -522,6 +729,7 @@ async def approve_timetable(timetable_id: str, payload: dict | None = Body(defau
             "INSERT INTO verification_log(timetable_id, item_type, status, details_json) VALUES (?, 'timetable', 'approved', ?)",
             (timetable_id, json.dumps({"version": version_number})),
         )
+    sync_timetable_schedule(timetable_id)
     return {"table": checked, "version": version_number, "verification_status": "approved", "warnings": warnings}
 
 
@@ -537,25 +745,45 @@ async def analyze_original_page(timetable_id: str) -> dict:
     if image is None:
         raise HTTPException(status_code=500, detail="Could not read the original source page.")
     pdf_path = Path(row["storage_dir"]) / "original.pdf"
+    ocr_layout = None
+    if row["ocr_json"]:
+        try:
+            stored_layout = json.loads(row["ocr_json"])
+            if isinstance(stored_layout, dict) and isinstance(stored_layout.get("layout"), dict):
+                ocr_layout = stored_layout
+        except ValueError:
+            ocr_layout = None
     try:
-        with pymupdf.open(pdf_path) as document:
-            pdf_page = document.load_page(row["page_number"] - 1)
-            ocr_layout = analyze_page_layout(image, pdf_page)
+        if ocr_layout is None:
+            if pdf_path.is_file():
+                with pymupdf.open(pdf_path) as document:
+                    pdf_page = document.load_page(row["page_number"] - 1)
+                    ocr_layout = analyze_page_layout(image, pdf_page)
+            else:
+                ocr_layout = analyze_page_layout(image, None)
         raw = await extract_page_entities(image, ocr_layout)
         extraction = normalize_page_extraction(raw)
-        extraction["subjects"] = []
-        extraction["relationships"] = []
-        extraction["page_details"] = []
     except OllamaError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=502, detail=f"The page extraction could not be validated: {error}") from error
-    confidence_values = [item["confidence"] for item in extraction["faculty"]]
+    confidence_values = [
+        item["confidence"]
+        for key in ("faculty", "subjects", "relationships")
+        for item in extraction[key]
+    ]
     confidence = round(sum(confidence_values) / len(confidence_values), 3) if confidence_values else None
+    existing_metadata = json.loads(row["metadata_json"])
+    if extraction["page_details"]:
+        existing_metadata = _merge_metadata_defaults(existing_metadata, extraction["page_details"][0])
     with database() as connection:
         connection.execute(
+            "UPDATE timetables SET metadata_json = ? WHERE id = ?",
+            (json.dumps(existing_metadata, ensure_ascii=False), timetable_id),
+        )
+        connection.execute(
             """INSERT INTO page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json,
-               confidence, verification_status) VALUES (?, ?, 'faculty-only-v1', ?, ?, ?, 'unverified')""",
+               confidence, verification_status) VALUES (?, ?, 'full-page-v2', ?, ?, ?, 'unverified')""",
             (timetable_id, OLLAMA_MODEL, json.dumps(ocr_layout, ensure_ascii=False),
              json.dumps(extraction, ensure_ascii=False), confidence),
         )
@@ -563,22 +791,24 @@ async def analyze_original_page(timetable_id: str) -> dict:
             "INSERT INTO verification_log(timetable_id, item_type, status, details_json) VALUES (?, 'page_extraction', 'unverified', ?)",
             (timetable_id, json.dumps({"model": OLLAMA_MODEL, "ocr_source": ocr_layout["source"]})),
         )
+    sync_timetable_schedule(timetable_id)
     return {"data": extraction, "confidence": confidence, "verification_status": "unverified",
-            "model": OLLAMA_MODEL, "prompt_version": "faculty-only-v1",
-            "source_page": row["page_number"], "ocr": ocr_layout}
+            "model": OLLAMA_MODEL, "prompt_version": "full-page-v2",
+            "metadata": existing_metadata, "source_page": row["page_number"], "ocr": ocr_layout}
 
 
 @router.post(
     "/timetables/{timetable_id}/page-extraction/verify",
     tags=["Timetables"],
     summary="Verify faculty extraction",
-    description="Set `verification_status` to `verified` or `needs_review`. An optional `data` object can contain the reviewed faculty extraction.",
+    description="Set `verification_status` to `verified` or `needs_review`. An optional `data` object can contain the reviewed page extraction.",
 )
 async def verify_page_extraction(timetable_id: str, payload: dict = Body(...)) -> dict:
-    _get_timetable_row(timetable_id)
+    timetable_row = _get_timetable_row(timetable_id)
     status = payload.get("verification_status")
     if status not in {"verified", "needs_review"}:
         raise HTTPException(status_code=422, detail="verification_status must be 'verified' or 'needs_review'.")
+    existing_metadata = json.loads(timetable_row["metadata_json"])
     with database() as connection:
         previous = connection.execute(
             "SELECT * FROM page_extractions WHERE timetable_id = ? ORDER BY id DESC LIMIT 1", (timetable_id,)
@@ -591,12 +821,15 @@ async def verify_page_extraction(timetable_id: str, payload: dict = Body(...)) -
                 extraction = normalize_page_extraction(payload["data"])
             except ValueError as error:
                 raise HTTPException(status_code=422, detail=str(error)) from error
-        extraction["subjects"] = []
-        extraction["relationships"] = []
-        extraction["page_details"] = []
         for key in ("subjects", "faculty", "relationships", "page_details"):
             for item in extraction[key]:
                 item["verification_status"] = status
+        if status == "verified" and extraction["page_details"]:
+            existing_metadata = _merge_metadata_defaults(existing_metadata, extraction["page_details"][0])
+            connection.execute(
+                "UPDATE timetables SET metadata_json = ? WHERE id = ?",
+                (json.dumps(existing_metadata, ensure_ascii=False), timetable_id),
+            )
         connection.execute(
             """INSERT INTO page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json,
                confidence, verification_status) VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -607,4 +840,5 @@ async def verify_page_extraction(timetable_id: str, payload: dict = Body(...)) -
             "INSERT INTO verification_log(timetable_id, item_type, status, details_json) VALUES (?, 'page_extraction', ?, ?)",
             (timetable_id, status, json.dumps({"extraction_id": previous["id"]})),
         )
-    return {"data": extraction, "verification_status": status}
+    sync_timetable_schedule(timetable_id)
+    return {"data": extraction, "verification_status": status, "metadata": existing_metadata}

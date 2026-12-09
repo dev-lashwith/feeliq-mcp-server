@@ -1,6 +1,7 @@
 import asyncio
-import base64
 import ast
+import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 from urllib.error import HTTPError, URLError
@@ -9,7 +10,7 @@ from urllib.request import Request, urlopen
 import cv2
 import numpy as np
 
-from .config import OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_TIMEOUT_SECONDS
+from .config import OLLAMA_BASE_URL, OLLAMA_CONCURRENCY, OLLAMA_MODEL, OLLAMA_TIMEOUT_SECONDS
 from .grid import GridCell
 
 
@@ -119,15 +120,89 @@ PAGE_EXTRACTION_SCHEMA = {
     "type": "object",
     "properties": {
         "faculty": {"type": "array", "items": {"$ref": "#/$defs/faculty"}},
+        "subjects": {"type": "array", "items": {"$ref": "#/$defs/subject"}},
+        "relationships": {"type": "array", "items": {"$ref": "#/$defs/relationship"}},
+        "page_details": {"type": "array", "items": {"$ref": "#/$defs/page_detail"}},
     },
-    "required": ["faculty"],
+    "required": ["faculty", "subjects", "relationships", "page_details"],
     "additionalProperties": False,
     "$defs": {
         "faculty": {
-            "type": "object", "properties": {
-                "name": {"type": "string"}, "abbreviation": {"type": "string"},
-                "confidence": {"type": "number"}, "evidence": {"type": "string"},
-            }, "required": ["name", "abbreviation", "confidence", "evidence"], "additionalProperties": False,
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "abbreviation": {"type": "string"},
+                "confidence": {"type": "number"},
+                "evidence": {"type": "string"},
+            },
+            "required": ["name", "abbreviation", "confidence", "evidence"],
+            "additionalProperties": False,
+        },
+        "subject": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "code": {"type": "string"},
+                "abbreviation": {"type": "string"},
+                "confidence": {"type": "number"},
+                "evidence": {"type": "string"},
+            },
+            "required": ["name", "code", "abbreviation", "confidence", "evidence"],
+            "additionalProperties": False,
+        },
+        "relationship": {
+            "type": "object",
+            "properties": {
+                "subject_name": {"type": "string"},
+                "subject_code": {"type": "string"},
+                "subject_abbreviation": {"type": "string"},
+                "faculty_name": {"type": "string"},
+                "faculty_abbreviation": {"type": "string"},
+                "batch": {"type": "string"},
+                "room": {"type": "string"},
+                "confidence": {"type": "number"},
+                "evidence": {"type": "string"},
+            },
+            "required": [
+                "subject_name",
+                "subject_code",
+                "subject_abbreviation",
+                "faculty_name",
+                "faculty_abbreviation",
+                "batch",
+                "room",
+                "confidence",
+                "evidence",
+            ],
+            "additionalProperties": False,
+        },
+        "page_detail": {
+            "type": "object",
+            "properties": {
+                "class_name": {"type": "string"},
+                "stream": {"type": "string"},
+                "section": {"type": "string"},
+                "semester": {"type": "string"},
+                "academic_session": {"type": "string"},
+                "room": {"type": "string"},
+                "department": {"type": "string"},
+                "class_teacher": {"type": "string"},
+                "confidence": {"type": "number"},
+                "evidence": {"type": "string"},
+            },
+            "required": [
+                "class_name",
+                "stream",
+                "section",
+                "semester",
+                "academic_session",
+                "room",
+                "department",
+                "class_teacher",
+                "confidence",
+                "evidence",
+            ],
+            "additionalProperties": False,
         },
     },
 }
@@ -198,13 +273,14 @@ def _extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
         "layout": ocr_layout.get("layout", {}),
     }
     prompt = (
-        "Analyze the complete original source page and extract faculty table data only. Ignore the timetable schedule, subjects, "
-        "course codes, rooms, class details, and unrelated page text. Find the separate faculty/instructor list or legend wherever "
-        "it appears on the page, including below, beside, or above the timetable. For each distinct row, extract the faculty name "
-        "and its visible abbreviation. Preserve an abbreviation even if the full name is unreadable; leave an unknown field empty. "
-        "Do not infer faculty from timetable cells or invent names/abbreviations. Use positioned OCR words to read small text and "
-        "verify each row against the page image. Return each faculty entry once, with a confidence from 0 to 1 and a short evidence "
-        "snippet from the faculty table.\nSupporting OCR and layout evidence:\n"
+        "Analyze the complete original source timetable page and extract structured legend and header metadata:\n"
+        "1. `page_details`: header/footer details (department, class_name, stream, section, semester, academic_session, room, class_teacher).\n"
+        "2. `subjects`: every course/subject in the legend/table (name, code, short timetable abbreviation if visible).\n"
+        "3. `faculty`: every distinct instructor/faculty member (name and abbreviation if given; leave unknown field empty).\n"
+        "4. `relationships`: subject-to-faculty assignments linking subject_code, subject_name, subject_abbreviation, faculty_name, "
+        "faculty_abbreviation, lab batch (e.g. A1/A2/A3), and room if shown.\n"
+        "Use positioned OCR words to read small text accurately and verify against the page image. Return each distinct item once "
+        "with a confidence from 0 to 1 and a short verbatim evidence snippet.\nSupporting OCR and layout evidence:\n"
         + json.dumps(evidence, ensure_ascii=False)
     )
     payload = {
@@ -251,23 +327,44 @@ async def extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
     return await asyncio.to_thread(_extract_page_entities, image, ocr_layout)
 
 
-def _transcribe_cells(image: np.ndarray, cells: list[GridCell]) -> str:
+def _transcribe_cells(
+    image: np.ndarray,
+    cells: list[GridCell],
+    prefilled_texts: dict[int, str] | None = None,
+) -> str:
+    prefilled = prefilled_texts or {}
     blank_ids: list[int] = []
     visible_cells: list[tuple[int, bytes]] = []
+    texts: dict[int, str] = {}
     for cell_id, cell in enumerate(cells):
+        if cell_id in prefilled:
+            texts[cell_id] = prefilled[cell_id]
+            continue
         cell_image, visible_text = _cell_crop(image, cell)
         if visible_text:
             visible_cells.append((cell_id, cell_image))
         else:
             blank_ids.append(cell_id)
 
-    texts: dict[int, str] = {cell_id: "" for cell_id in blank_ids}
+    for cell_id in blank_ids:
+        texts[cell_id] = ""
     visible_ids = [cell_id for cell_id, _ in visible_cells]
-    for cell_id, cell_image in visible_cells:
+
+    def _transcribe_single(item: tuple[int, bytes]) -> tuple[int, str]:
+        cell_id, cell_image = item
         content = _call_ollama(cell_image).strip()
         if content.lower() in {"[blank]", "blank", "[empty]", "empty"}:
             content = ""
-        texts[cell_id] = content
+        return cell_id, content
+
+    if OLLAMA_CONCURRENCY > 1 and len(visible_cells) > 1:
+        with ThreadPoolExecutor(max_workers=min(OLLAMA_CONCURRENCY, len(visible_cells))) as executor:
+            for cell_id, content in executor.map(_transcribe_single, visible_cells):
+                texts[cell_id] = content
+    else:
+        for cell_id, content in map(_transcribe_single, visible_cells):
+            texts[cell_id] = content
+
     result = {
         "texts": [{"id": cell_id, "text": texts[cell_id]} for cell_id in sorted(texts)],
         "visible_ids": visible_ids,
@@ -275,8 +372,12 @@ def _transcribe_cells(image: np.ndarray, cells: list[GridCell]) -> str:
     return json.dumps(result, ensure_ascii=False)
 
 
-async def extract_cell_texts(image: np.ndarray, cells: list[GridCell]) -> str:
-    return await asyncio.to_thread(_transcribe_cells, image, cells)
+async def extract_cell_texts(
+    image: np.ndarray,
+    cells: list[GridCell],
+    prefilled_texts: dict[int, str] | None = None,
+) -> str:
+    return await asyncio.to_thread(_transcribe_cells, image, cells, prefilled_texts)
 
 
 async def ollama_status() -> dict:

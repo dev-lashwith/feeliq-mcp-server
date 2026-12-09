@@ -153,20 +153,37 @@ curl.exe http://localhost:8000/mcp/auth-check `
 | --- | --- |
 | `check_backend_status` | Check whether the server can reach Ollama and list installed models. |
 | `upload_pdf` | Upload a base64-encoded PDF, store it, render pages, and detect timetable crop candidates. |
+| `upload_image` | Upload a base64-encoded PNG/JPEG/WebP timetable image, detect crop/grid, and save it. |
 | `upload_pdf_from_inbox` | Store and process a PDF placed in `MCP_INBOX_DIR` (`mcp-inbox/`). |
 | `preview_image` | Preview detected crop and grid structure on a base64 image or PDF without saving it. |
 | `extract_image_or_pdf` | Run one-shot timetable extraction on a base64 image or PDF without saving the file. |
-| `list_documents` | List stored PDF documents. |
+| `list_documents` | List stored documents. |
 | `list_timetables` | List saved timetable pages along with crop review and verification status. |
-| `get_timetable` | Retrieve a saved timetable, source-page details, version history, and latest faculty extraction. |
+| `get_timetable` | Retrieve a saved timetable, source-page details, version history, and latest legend extraction. |
 | `get_page_image` | Return a saved `source` page or `crop` image as base64 PNG. |
 | `set_manual_crop` | Save manual crop coordinates (`x`, `y`, `width`, `height`) and optional metadata when auto-crop needs adjustment. |
-| `extract_timetable` | Run grid analysis and Ollama cell extraction on a saved page crop. |
-| `analyze_faculty_table` | Analyze the full original source page for faculty names and abbreviations. |
+| `extract_timetable` | Run grid analysis, digital-PDF fast path, and concurrent Ollama cell extraction on a saved page crop. |
+| `analyze_faculty_table` | Extract full page header details, subjects, faculty legends, and subject-faculty relationships (`full-page-v2`). |
 | `save_timetable_corrections` | Save an edited timetable as a new corrected version (retaining the original AI extraction). |
 | `approve_timetable` | Approve a reviewed timetable version (optionally supplying updated table/metadata). |
-| `verify_faculty_extraction` | Mark the latest faculty extraction as `verified` or `needs_review`. |
-| `export_timetable` | Export a validated timetable JSON payload to an Excel (`.xlsx`) workbook returned as base64. |
+| `verify_faculty_extraction` | Mark the latest legend extraction as `verified` or `needs_review`. |
+| `delete_document` | Delete a stored document along with its pages, timetables, versions, and files. |
+| `delete_timetable` | Delete a saved timetable, its versions, extractions, and normalized slots. |
+| `reindex_schedules` | Rebuild normalized schedule slots across all extracted timetable versions. |
+| `query_timetable_slots` | Filter normalized schedule slots by day, time window, semester, section, subject, room, or faculty. |
+| `find_free_faculty` | Find faculty members without a scheduled class during a given day and time window. |
+| `find_free_rooms` | Find unoccupied classrooms and labs during a given day and time window. |
+| `get_faculty_schedule` | Return a faculty member's weekly or single-day schedule and total hours. |
+| `get_weekly_workload_audit` | Aggregate weekly sessions and teaching hours per faculty member. |
+| `detect_schedule_clashes` | Detect faculty double-bookings, room collisions, and unmapped subject slots. |
+| `export_timetable` | Export a single validated timetable JSON payload to an Excel (`.xlsx`) workbook (base64). |
+| `export_campus_schedule_report` | Export a 4-sheet consolidated Excel workbook (Overview, Master Schedule, Workload, Clashes) as base64. |
+
+### MCP Resources & Prompts
+
+- **Resources:** `timetable://list`, `timetable://{timetable_id}`, `schedule://clashes`, `schedule://workload`
+- **Prompts:** `audit_campus_schedules`, `find_proxy_teacher`
+- **API Key Scopes & Rate Limits:** Keys generated in the Admin Dashboard support `read`, `extract`, or `approve` scopes and optional per-key per-minute rate limits (`MCP_RATE_LIMIT_PER_MIN`, default `120`).
 
 ### Typical Workflow
 
@@ -187,6 +204,8 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the local Ollama server. |
 | `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and faculty extraction. |
 | `OLLAMA_TIMEOUT_SECONDS` | `180` | Request timeout (seconds) for Ollama inference calls. |
+| `OLLAMA_CONCURRENCY` | `4` | Concurrent worker threads used during cell vision transcription. |
+| `MCP_RATE_LIMIT_PER_MIN` | `120` | Default sliding-window request limit per API key per minute (`0` disables). |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated extra CORS origins (`localhost`/`127.0.0.1` allowed automatically). |
 | `PDF_RENDER_DPI` | `200` | DPI used when rendering PDF pages to PNG. |
 | `MAX_PDF_PAGES` | `100` | Maximum allowed pages per uploaded PDF. |

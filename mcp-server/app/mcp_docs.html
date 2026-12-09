@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Timetable Analyzer MCP API - OpenAPI</title>
+  <link rel="icon" href="/assets/feeliq-emblem.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --subtle: #fafafa;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --ink: #111827;
+      --ink-secondary: #4b5563;
+      --ink-muted: #6b7280;
+      --accent: #004aad;
+      --code-bg: #111827;
+      --code-bar: #1f2937;
+      --code-text: #f3f4f6;
+      --ok: #047857;
+      --err: #b91c1c;
+      --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+      --topbar-h: 56px;
+      --sidebar-w: 228px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    code, pre { font-family: var(--mono); }
+
+    /* Minimal Top Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: var(--topbar-h);
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      gap: 16px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .brand img { height: 24px; width: auto; display: block; }
+    .brand-sep { color: var(--border-strong); font-weight: 400; }
+    .brand-sub { color: var(--ink-secondary); font-weight: 500; }
+
+    .search-input {
+      width: 260px;
+      max-width: 30vw;
+      height: 32px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0 10px;
+      font-family: var(--font);
+      font-size: 13px;
+      background: var(--subtle);
+      color: var(--ink);
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--ink); background: var(--bg); }
+
+    /* Try-It Playground as 3 Separate macOS Terminal Windows */
+    .mac-terminal {
+      background: #131720;
+      color: #e5e7eb;
+      border: 1px solid #2b3240;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 18px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+    }
+    .mac-terminal:last-child { margin-bottom: 0; }
+
+    .mac-titlebar {
+      background: #232834;
+      border-bottom: 1px solid #303746;
+      height: 36px;
+      padding: 0 14px;
+      display: grid;
+      grid-template-columns: 60px 1fr 60px;
+      align-items: center;
+    }
+
+    .mac-lights {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .mac-light {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .mac-light.close { background: #ff5f56; }
+    .mac-light.min { background: #ffbd2e; }
+    .mac-light.max { background: #27c93f; }
+
+    .mac-title {
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      letter-spacing: 0.01em;
+    }
+
+    .mac-section {
+      border-bottom: 1px solid #222938;
+      min-width: 0;
+    }
+    .mac-section:last-child { border-bottom: 0; }
+
+    .mac-subbar {
+      background: #1a202c;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .mac-sublabel {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+
+    .try-auth-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 16px;
+      background: #10141c;
+    }
+    .try-prompt {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #34d399;
+      flex-shrink: 0;
+    }
+    .try-auth-input {
+      flex: 1;
+      min-width: 0;
+      height: 32px;
+      border: 1px solid #303746;
+      border-radius: 5px;
+      padding: 0 10px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      background: #0b0e14;
+      color: #f3f4f6;
+      outline: none;
+    }
+    .try-auth-input:focus { border-color: #60a5fa; }
+    .auth-msg { font-size: 11.5px; font-family: var(--mono); color: #9ca3af; }
+    .auth-msg.ok { color: #34d399; }
+    .auth-msg.err { color: #f87171; }
+
+    /* Clean 3-Column Documentation Layout */
+    .docs-layout {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      min-height: calc(100vh - var(--topbar-h));
+    }
+
+    .sidebar {
+      position: sticky;
+      top: var(--topbar-h);
+      height: calc(100vh - var(--topbar-h));
+      overflow-y: auto;
+      border-right: 1px solid var(--border);
+      background: var(--bg);
+      padding: 20px 12px 32px;
+    }
+
+    .nav-group { margin-bottom: 20px; }
+    .nav-group-title {
+      padding: 4px 8px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .nav-item {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      padding: 6px 8px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font);
+      font-size: 13px;
+      color: var(--ink-secondary);
+      cursor: pointer;
+    }
+    .nav-item:hover { background: var(--subtle); color: var(--ink); }
+    .nav-item.active { background: var(--subtle); color: var(--accent); font-weight: 600; }
+
+    .nav-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .method-text {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+    .method-text.post { color: var(--accent); }
+    .method-text.get { color: var(--ok); }
+
+    /* Center + Right Split */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 0.84fr) minmax(560px, 1.16fr);
+      align-items: start;
+    }
+
+    @media (max-width: 1220px) { .workspace { grid-template-columns: 1fr; } }
+    @media (max-width: 800px) {
+      .docs-layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      .search-input { display: none; }
+    }
+
+    .center-pane {
+      padding: 28px 28px 64px;
+      min-width: 0;
+    }
+
+    .breadcrumb {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+
+    h1.page-title {
+      font-size: 24px;
+      line-height: 1.25;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0 0 12px;
+    }
+
+    .endpoint-line {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 0;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+
+    .endpoint-method {
+      font-family: var(--mono);
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .endpoint-method.get { color: var(--ok); }
+    .endpoint-path {
+      font-family: var(--mono);
+      color: var(--ink);
+      word-break: break-all;
+    }
+    .endpoint-scope {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .doc-prose {
+      color: var(--ink-secondary);
+      font-size: 14px;
+      line-height: 1.65;
+      margin: 0 0 24px;
+    }
+
+    .section-block {
+      margin-top: 28px;
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      margin: 0 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .param-row {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .param-row:last-child { border-bottom: 0; }
+
+    .param-head {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+    .param-name {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .param-meta {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+    .param-req {
+      font-size: 11.5px;
+      color: var(--err);
+      font-weight: 500;
+    }
+    .param-desc {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      line-height: 1.5;
+    }
+
+    .overview-list {
+      border-top: 1px solid var(--border);
+      margin: 16px 0 24px;
+    }
+    .overview-row {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .overview-row h3 { margin: 0 0 3px; font-size: 14px; font-weight: 600; }
+    .overview-row p { margin: 0; font-size: 13px; color: var(--ink-secondary); }
+
+    /* Connect AI App Logo Boxes */
+    .app-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    @media (max-width: 700px) {
+      .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .app-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font);
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .app-box:hover {
+      background: var(--subtle);
+      border-color: var(--border-strong);
+    }
+    .app-box.active {
+      border-color: var(--accent);
+      background: #f5f8ff;
+    }
+    .app-box-logo {
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .app-box-logo svg {
+      width: 26px;
+      height: 26px;
+    }
+    .app-box-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    .app-selected-meta {
+      margin-top: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    /* Right Dark macOS Terminal Playground Panel */
+    .right-pane {
+      min-width: 0;
+      padding: 20px 24px 40px 8px;
+    }
+
+    @media (max-width: 1220px) {
+      .right-pane { padding: 0 28px 48px; }
+    }
+
+    .code-actions { display: flex; gap: 8px; flex-shrink: 0; }
+    .code-btn {
+      background: transparent;
+      color: #d1d5db;
+      border: 1px solid #4b5563;
+      border-radius: 5px;
+      padding: 4px 11px;
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .code-btn:hover { background: #374151; color: #ffffff; }
+    .code-btn.send { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
+    .code-btn.send:hover { background: #0058ce; }
+
+    pre.code-body {
+      margin: 0;
+      padding: 16px 20px;
+      font-size: 13px;
+      line-height: 1.65;
+      overflow: visible;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    pre.resp-body {
+      background: #0d1118;
+    }
+
+    .payload-editor {
+      width: 100%;
+      height: auto;
+      background: #0b0e14;
+      color: #f3f4f6;
+      border: 0;
+      padding: 16px 20px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.6;
+      overflow: hidden;
+      resize: none;
+      outline: none;
+      display: block;
+    }
+
+    .resp-meta { font-family: var(--mono); font-size: 11.5px; color: #9ca3af; }
+    .resp-meta.ok { color: #34d399; }
+    .resp-meta.err { color: #f87171; }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand" href="/" title="Back to Home">
+        <img src="/assets/feeliq-logo.png" alt="FeelIQ Technologies" />
+        <span class="brand-sep">/</span>
+        <span class="brand-sub">MCP API Reference</span>
+      </a>
+      <input id="searchInput" class="search-input" type="search" placeholder="Search endpoints (Ctrl+K)" autocomplete="off" />
+    </div>
+  </header>
+
+  <div id="referenceView" class="docs-layout">
+    <aside id="sidebarNav" class="sidebar" aria-label="API Navigation"></aside>
+
+    <div class="workspace">
+      <article id="centerContent" class="center-pane"></article>
+
+      <aside class="right-pane" aria-label="Mac Terminal API Playground">
+        <!-- Terminal 1: Request Terminal (becomes editable in Try mode) -->
+        <div id="requestTerminal" class="mac-terminal">
+          <div class="mac-titlebar">
+            <div class="mac-lights" aria-hidden="true">
+              <span class="mac-light close"></span>
+              <span class="mac-light min"></span>
+              <span class="mac-light max"></span>
+            </div>
+            <div id="requestTerminalTitle" class="mac-title">request — zsh</div>
+            <div></div>
+          </div>
+          <div class="mac-section">
+            <div class="mac-subbar">
+              <span id="requestSubLabel" class="mac-sublabel">POST /mcp</span>
+              <div class="code-actions">
+                <button id="copyCodeBtn" class="code-btn" type="button">Copy</button>
+                <button id="toggleTryBtn" class="code-btn send" type="button">Try</button>
+                <button id="runRequestBtn" class="code-btn send hidden" type="button">Send</button>
+              </div>
+            </div>
+            <pre id="codeDisplay" class="code-body"></pre>
+            <textarea id="payloadEditor" class="payload-editor hidden" spellcheck="false" aria-label="Request JSON"></textarea>
+          </div>
+        </div>
+
+        <!-- Terminal 2: Authentication (shown when Try is clicked) -->
+        <div id="authTerminal" class="mac-terminal hidden">
+          <div class="mac-titlebar">
+            <div class="mac-lights" aria-hidden="true">
+              <span class="mac-light close"></span>
+              <span class="mac-light min"></span>
+              <span class="mac-light max"></span>
+            </div>
+            <div class="mac-title">auth — zsh</div>
+            <div></div>
+          </div>
+          <div class="mac-subbar">
+            <span class="mac-sublabel">Bearer API Key</span>
+            <span id="authMsg" class="auth-msg">Optional for /health</span>
+          </div>
+          <div class="try-auth-row">
+            <span class="try-prompt">$</span>
+            <input id="apiKeyInput" class="try-auth-input" type="password" placeholder="timetable_live_..." autocomplete="off" spellcheck="false" />
+            <button id="verifyKeyBtn" class="code-btn send" type="button">Verify</button>
+            <button id="clearKeyBtn" class="code-btn" type="button">Clear</button>
+          </div>
+        </div>
+
+        <!-- Terminal 3: Live Response Output (shown when Try is clicked) -->
+        <div id="responseTerminal" class="mac-terminal hidden">
+          <div class="mac-titlebar">
+            <div class="mac-lights" aria-hidden="true">
+              <span class="mac-light close"></span>
+              <span class="mac-light min"></span>
+              <span class="mac-light max"></span>
+            </div>
+            <div class="mac-title">response — json</div>
+            <div></div>
+          </div>
+          <div class="mac-subbar">
+            <span class="mac-sublabel">output</span>
+            <span id="respMeta" class="resp-meta">application/json</span>
+          </div>
+          <pre id="responseDisplay" class="code-body resp-body">{}</pre>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="swagger-ui" class="hidden" aria-hidden="true"></div>
+  <script>
+    (() => {
+      const origin = window.location.origin;
+      const STORAGE_KEY = "feeliq_mcp_bearer_key";
+      const TOOL_SCOPES = {
+        delete_document: "approve", delete_timetable: "approve",
+        approve_timetable: "approve", verify_faculty_extraction: "approve",
+        upload_pdf: "extract", upload_image: "extract", extract_image_or_pdf: "extract",
+        upload_pdf_from_inbox: "extract", set_manual_crop: "extract", extract_timetable: "extract",
+        analyze_faculty_table: "extract", save_timetable_corrections: "extract", reindex_schedules: "extract"
+      };
+
+      const APP_LOGOS = {
+        claude: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.2l1.25 6.45 4.35-4.95-2.1 6.2 6.2-2.1-4.95 4.35L23.2 12l-6.45 1.25 4.95 4.35-6.2-2.1 2.1 6.2-4.35-4.95L12 21.8l-1.25-6.45-4.35 4.95 2.1-6.2-6.2 2.1 4.95-4.35L.8 12l6.45-1.25-4.95-4.35 6.2 2.1-2.1-6.2 4.35 4.95L12 2.2z" fill="#D97757"/></svg>`,
+        gemini: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><linearGradient id="geminiGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#4285F4"/><stop offset="55%" stop-color="#9B72CB"/><stop offset="100%" stop-color="#D96570"/></linearGradient></defs><path d="M12 2C12.3 7.4 16.6 11.7 22 12C16.6 12.3 12.3 16.6 12 22C11.7 16.6 7.4 12.3 2 12C7.4 11.7 11.7 7.4 12 2Z" fill="url(#geminiGrad)"/></svg>`,
+        opencode: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="2" width="18" height="20" fill="#18181B"/><rect x="6.5" y="5.5" width="11" height="13" fill="#FFFFFF"/><rect x="9.5" y="8.5" width="5" height="7" fill="#18181B"/></svg>`,
+        cursor: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2L20.66 7V17L12 22L3.34 17V7L12 2Z" fill="#18181B"/><path d="M12 2L20.66 7L12 12L3.34 7L12 2Z" fill="#52525B"/><path d="M12 12L20.66 7V17L12 22V12Z" fill="#27272A"/><path d="M12 12L3.34 7V17L12 22V12Z" fill="#09090B"/><path d="M12 4.8L18.2 8.4L12 19.2L9.4 13.4L12 12V4.8Z" fill="#FFFFFF"/></svg>`,
+        vscode: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M17.5 2L7.3 11.3L3.9 8.7L2 9.7V14.3L3.9 15.3L7.3 12.7L17.5 22L22 19.8V4.2L17.5 2ZM17.5 7.4V16.6L11.4 12L17.5 7.4Z" fill="#007ACC"/></svg>`,
+        codex: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21.2 10.2A5.3 5.3 0 0 0 20.7 5.8A5.4 5.4 0 0 0 14.9 3.2A5.3 5.3 0 0 0 10.9 1.4A5.4 5.4 0 0 0 5.7 5.1A5.3 5.3 0 0 0 2.2 7.7A5.4 5.4 0 0 0 2.8 13.8A5.3 5.3 0 0 0 3.3 18.2A5.4 5.4 0 0 0 9.1 20.8A5.3 5.3 0 0 0 13.1 22.6A5.4 5.4 0 0 0 18.3 18.9A5.3 5.3 0 0 0 21.8 16.3A5.4 5.4 0 0 0 21.2 10.2ZM13.1 20.9A4 4 0 0 1 10.5 20L15.6 17V10.6L17.8 11.9V17.1A4 4 0 0 1 13.1 20.9ZM4.8 17.4A4 4 0 0 1 4.3 14.4L9.4 17.4L14.9 14.2V16.8L10.4 19.4A4 4 0 0 1 4.8 17.4ZM3.7 8.5A4 4 0 0 1 5.8 6.8V12.7L11.3 15.9L9.1 17.2L4.6 14.6A4 4 0 0 1 3.7 8.5ZM19.4 12.1L13.9 8.9L16.1 7.6L20.6 10.2A4 4 0 0 1 19.4 17.2V12.1ZM19.2 6.6A4 4 0 0 1 19.7 9.6L14.6 6.6L9.1 9.8V7.2L13.6 4.6A4 4 0 0 1 19.2 6.6ZM10.9 3.1A4 4 0 0 1 13.5 4L8.4 7V13.4L6.2 12.1V6.9A4 4 0 0 1 10.9 3.1ZM12 9.4L14.2 10.7V13.3L12 14.6L9.8 13.3V10.7L12 9.4Z" fill="#111827"/></svg>`,
+        windsurf: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 5.5C16.2 5.5 13.4 8.2 11.2 11.6L9.1 14.9C7.9 16.7 6.1 17.8 3.6 18.2L3 18.3V15.4C5.1 15 6.4 14.1 7.3 12.6L9.5 9.2C11.9 5.5 15.1 3 21 3V5.5ZM21 12.2C17.1 12.2 14.8 14.4 13 17.2L11.5 19.5C10.9 20.4 10 21 8.8 21H5.8L7.6 18.4C8.4 17.2 9.4 16.4 10.8 14.3L12 12.5C14.1 9.4 16.6 8 21 8V12.2Z" fill="#09B6A2"/></svg>`
+      };
+
+      const AI_CONNECTORS = [
+        {
+          id: "claude-code",
+          logo: "claude",
+          name: "Claude Code",
+          location: "CLI / ~/.claude.json",
+          verify: "claude mcp list",
+          format: (url, key) =>
+            `claude mcp add --transport http timetable-analyzer "${url}" \\\n  --header "Authorization: Bearer ${key}"`
+        },
+        {
+          id: "claude-desktop",
+          logo: "claude",
+          name: "Claude Desktop",
+          location: "claude_desktop_config.json (or Settings > Connectors)",
+          verify: "Restart Claude Desktop and check Tools menu",
+          format: (url, key) => JSON.stringify({
+            mcpServers: {
+              "timetable-analyzer": {
+                command: "npx",
+                args: ["-y", "mcp-remote", url, "--header", `Authorization:Bearer ${key}`]
+              }
+            }
+          }, null, 2)
+        },
+        {
+          id: "gemini-cli",
+          logo: "gemini",
+          name: "Gemini CLI",
+          location: "~/.gemini/settings.json",
+          verify: "Run /mcp inside gemini session",
+          format: (url, key) => JSON.stringify({
+            mcpServers: {
+              "timetable-analyzer": {
+                httpUrl: url,
+                headers: { Authorization: `Bearer ${key}` }
+              }
+            }
+          }, null, 2)
+        },
+        {
+          id: "opencode",
+          logo: "opencode",
+          name: "OpenCode",
+          location: "opencode.json / opencode.jsonc",
+          verify: "opencode mcp list",
+          format: (url, key) => JSON.stringify({
+            $schema: "https://opencode.ai/config.json",
+            mcp: {
+              servers: {
+                "timetable-analyzer": {
+                  type: "remote",
+                  url,
+                  enabled: true,
+                  headers: { Authorization: `Bearer ${key}` }
+                }
+              }
+            }
+          }, null, 2)
+        },
+        {
+          id: "cursor",
+          logo: "cursor",
+          name: "Cursor",
+          location: "~/.cursor/mcp.json",
+          verify: "Cursor Settings > Features > MCP",
+          deeplink: (url, key) => {
+            const cfg = btoa(JSON.stringify({ url, headers: { Authorization: `Bearer ${key}` } }));
+            return `cursor://anysphere.cursor-deeplink/mcp/install?name=timetable-analyzer&config=${encodeURIComponent(cfg)}`;
+          },
+          format: (url, key) => JSON.stringify({
+            mcpServers: {
+              "timetable-analyzer": {
+                url,
+                headers: { Authorization: `Bearer ${key}` }
+              }
+            }
+          }, null, 2)
+        },
+        {
+          id: "vscode",
+          logo: "vscode",
+          name: "VS Code",
+          location: ".vscode/mcp.json",
+          verify: "Command Palette > MCP: List Servers",
+          deeplink: (url, key) => {
+            const cfg = JSON.stringify({ name: "timetable-analyzer", type: "http", url, headers: { Authorization: `Bearer ${key}` } });
+            return `vscode:mcp/install?${encodeURIComponent(cfg)}`;
+          },
+          format: (url, key) => JSON.stringify({
+            servers: {
+              "timetable-analyzer": {
+                type: "http",
+                url,
+                headers: { Authorization: `Bearer ${key}` }
+              }
+            }
+          }, null, 2)
+        },
+        {
+          id: "codex",
+          logo: "codex",
+          name: "Codex CLI",
+          location: "~/.codex/config.toml",
+          verify: "codex mcp list",
+          format: (url, key) =>
+            `[mcp_servers.timetable-analyzer]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${key}" }`
+        },
+        {
+          id: "windsurf",
+          logo: "windsurf",
+          name: "Windsurf / Other MCP Clients",
+          location: "~/.codeium/windsurf/mcp_config.json",
+          verify: "Open Cascade > MCP Servers > Refresh",
+          format: (url, key) => JSON.stringify({
+            mcpServers: {
+              "timetable-analyzer": {
+                serverUrl: url,
+                headers: { Authorization: `Bearer ${key}` }
+              }
+            }
+          }, null, 2)
+        }
+      ];
+
+      let selectedConnectorId = "claude-code";
+
+      function renderConnectorsBlock() {
+        const mcpUrl = `${origin}/mcp`;
+        const activeClient = AI_CONNECTORS.find(c => c.id === selectedConnectorId) || AI_CONNECTORS[0];
+        return `
+          <div class="section-block">
+            <h2 class="section-title">Connect AI Agents &amp; Tools</h2>
+            <p class="doc-prose" style="margin-bottom:8px;">
+              Click any app below to view its MCP configuration for <code>${mcpUrl}</code> in the terminal.
+            </p>
+            <div class="app-grid">
+              ${AI_CONNECTORS.map(c => {
+                const isActive = selectedConnectorId === c.id && currentItem?.mode === "connect";
+                const shortLabel = c.id === "windsurf" ? "Windsurf" : c.name;
+                return `
+                  <button class="app-box ${isActive ? "active" : ""}" data-connect-id="${c.id}" type="button" title="${c.name} (${c.location})">
+                    <span class="app-box-logo">${APP_LOGOS[c.logo] || ""}</span>
+                    <span class="app-box-name">${shortLabel}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+            ${currentItem?.mode === "connect" ? `<div class="app-selected-meta">${activeClient.name} · ${activeClient.location} · Verify: ${activeClient.verify}</div>` : ""}
+          </div>
+        `;
+      }
+
+      const GUIDES = [
+        {
+          id: "guide-overview",
+          group: "Getting Started",
+          title: "Overview",
+          methodLabel: "DOC",
+          methodClass: "",
+          noTry: true,
+          renderCenter: () => `
+            <div class="breadcrumb">Getting Started / Overview</div>
+            <h1 class="page-title">Timetable Analyzer MCP API</h1>
+            <p class="doc-prose">
+              Local-first Model Context Protocol (MCP) server for converting college timetable PDFs and images into
+              structured schedules. Connect via Streamable HTTP at <code>POST /mcp</code> or call any tool directly at
+              <code>POST /mcp/tools/{tool_name}</code>.
+            </p>
+            <div class="overview-list">
+              <div class="overview-row"><h3>27 MCP Tools</h3><p>PDF/image upload, crop &amp; concurrent OCR, full-legend extraction, free-faculty/room queries, clash audits, and Excel export.</p></div>
+              <div class="overview-row"><h3>4 MCP Resources</h3><p><code>timetable://list</code>, <code>timetable://{timetable_id}</code>, <code>schedule://clashes</code>, <code>schedule://workload</code>.</p></div>
+              <div class="overview-row"><h3>2 MCP Prompts</h3><p><code>audit_campus_schedules</code> and <code>find_proxy_teacher</code>.</p></div>
+              <div class="overview-row"><h3>Authentication &amp; Scopes</h3><p>Pass <code>Authorization: Bearer &lt;key&gt;</code>. Keys support <code>read</code>, <code>extract</code>, and <code>approve</code> scopes plus per-key rate limits.</p></div>
+            </div>
+            ${renderConnectorsBlock()}
+          `,
+          endpoint: { method: "POST", path: "/mcp", sampleBody: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} } }
+        },
+        {
+          id: "guide-connect",
+          group: "Getting Started",
+          title: "Connect AI Tools",
+          methodLabel: "CFG",
+          methodClass: "",
+          mode: "connect",
+          noTry: true,
+          renderCenter: () => {
+            const client = AI_CONNECTORS.find(c => c.id === selectedConnectorId) || AI_CONNECTORS[0];
+            return `
+              <div class="breadcrumb">Getting Started / Connect AI Tools</div>
+              <h1 class="page-title">Connect AI Agents &amp; Editors</h1>
+              <p class="doc-prose">
+                Generate a Bearer key (recommended scope: <code>read</code> for read-only assistants or <code>approve</code> for full management), then click any app below to load its setup snippet.
+                Verify after setup: <code>${client.verify}</code>.
+              </p>
+              ${renderConnectorsBlock()}
+            `;
+          },
+          endpoint: { method: "POST", path: "/mcp", sampleBody: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} } }
+        },
+        {
+          id: "guide-resources",
+          group: "MCP Protocol",
+          title: "Resources & Prompts",
+          methodLabel: "MCP",
+          methodClass: "",
+          renderCenter: () => `
+            <div class="breadcrumb">MCP Protocol / Resources &amp; Prompts</div>
+            <h1 class="page-title">Resources &amp; Prompts</h1>
+            <p class="doc-prose">Read resource URIs via JSON-RPC <code>resources/read</code> or load workflow prompts via <code>prompts/get</code> on <code>POST /mcp</code>.</p>
+            <div class="section-block">
+              <h2 class="section-title">4 MCP Resources</h2>
+              <div class="param-row"><div class="param-head"><span class="param-name">timetable://list</span></div><div class="param-desc">Saved timetables with crop and verification status.</div></div>
+              <div class="param-row"><div class="param-head"><span class="param-name">timetable://{timetable_id}</span></div><div class="param-desc">Full timetable snapshot, versions, and legend extraction.</div></div>
+              <div class="param-row"><div class="param-head"><span class="param-name">schedule://clashes</span></div><div class="param-desc">Live faculty clash, room collision, and unmapped slot audit.</div></div>
+              <div class="param-row"><div class="param-head"><span class="param-name">schedule://workload</span></div><div class="param-desc">Weekly session count and hours per faculty member.</div></div>
+            </div>
+            <div class="section-block">
+              <h2 class="section-title">2 Guided Prompts</h2>
+              <div class="param-row"><div class="param-head"><span class="param-name">audit_campus_schedules</span></div><div class="param-desc">Reindexes schedule slots, runs clash audit, and summarizes faculty workload.</div></div>
+              <div class="param-row"><div class="param-head"><span class="param-name">find_proxy_teacher(day, start_time, end_time)</span></div><div class="param-desc">Looks up free verified faculty and open classrooms for a slot.</div></div>
+            </div>
+          `,
+          endpoint: { method: "POST", path: "/mcp", sampleBody: { jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: "schedule://clashes" } } }
+        }
+      ];
+
+      let openapi = null;
+      let navItems = [];
+      let currentItem = GUIDES[0];
+      let tryMode = false;
+
+      function getSavedKey() { return (localStorage.getItem(STORAGE_KEY) || "").trim(); }
+
+      function resolveSchema(schema) {
+        if (!schema) return {};
+        if (schema.$ref && openapi?.components?.schemas) {
+          const name = schema.$ref.split("/").pop();
+          return openapi.components.schemas[name] || {};
+        }
+        return schema;
+      }
+
+      function sampleFromSchema(schema) {
+        const s = resolveSchema(schema);
+        const props = s.properties || {};
+        const req = new Set(s.required || []);
+        const out = {};
+        for (const [k, rawProp] of Object.entries(props)) {
+          const prop = resolveSchema(rawProp);
+          if (!req.has(k) && prop.default === undefined) continue;
+          if (prop.default !== undefined) out[k] = prop.default;
+          else if (prop.type === "integer" || prop.type === "number") out[k] = 0;
+          else if (prop.type === "boolean") out[k] = false;
+          else if (prop.type === "array") out[k] = [];
+          else if (prop.type === "object") out[k] = {};
+          else out[k] = k === "day" ? "Monday" : k === "start_time" ? "09:00" : `sample_${k}`;
+        }
+        return out;
+      }
+
+      function classifyToolGroup(name) {
+        if (["upload_pdf", "upload_image", "upload_pdf_from_inbox", "list_documents", "delete_document"].includes(name)) return "Ingestion & Documents";
+        if (["preview_image", "extract_image_or_pdf", "list_timetables", "get_timetable", "get_page_image", "set_manual_crop", "extract_timetable", "analyze_faculty_table", "save_timetable_corrections", "approve_timetable", "verify_faculty_extraction", "delete_timetable"].includes(name)) return "Extraction & Verification";
+        if (["reindex_schedules", "query_timetable_slots", "find_free_faculty", "find_free_rooms", "get_faculty_schedule", "get_weekly_workload_audit", "detect_schedule_clashes"].includes(name)) return "Schedule Intelligence";
+        if (name.startsWith("export_")) return "Workbook Exports";
+        return "MCP Tools";
+      }
+
+      function buildCodeSnippet(method, path, bodyObj) {
+        const key = getSavedKey() || "YOUR_API_KEY";
+        const fullUrl = `${origin}${path}`;
+        const hasBody = method !== "GET" && bodyObj !== null;
+        const jsonText = hasBody ? JSON.stringify(bodyObj, null, 2) : "";
+        const authLine = path === "/health" ? "" : ` \\\n  -H "Authorization: Bearer ${key}"`;
+        const dataLines = hasBody ? ` \\\n  -H "Content-Type: application/json" \\\n  -d '${jsonText}'` : "";
+        return `curl -X ${method} "${fullUrl}"${authLine}${dataLines}`;
+      }
+
+      function autoSizeEditor(editor) {
+        if (!editor) return;
+        editor.style.height = "auto";
+        if (editor.scrollHeight > 0) {
+          editor.style.height = `${editor.scrollHeight}px`;
+        }
+      }
+
+      function renderRightPane() {
+        const editor = document.getElementById("payloadEditor");
+        const codeDisplay = document.getElementById("codeDisplay");
+        const reqTitle = document.getElementById("requestTerminalTitle");
+        const authTerminal = document.getElementById("authTerminal");
+        const responseTerminal = document.getElementById("responseTerminal");
+        const toggleTryBtn = document.getElementById("toggleTryBtn");
+        const runRequestBtn = document.getElementById("runRequestBtn");
+        const ep = currentItem.endpoint;
+        let parsedBody = ep.sampleBody ?? null;
+
+        if (!editor.dataset.itemId || editor.dataset.itemId !== currentItem.id) {
+          editor.value = ep.method !== "GET" ? JSON.stringify(parsedBody || {}, null, 2) : "";
+          editor.dataset.itemId = currentItem.id;
+        } else if (ep.method !== "GET") {
+          try { parsedBody = JSON.parse(editor.value || "{}"); } catch {}
+        }
+
+        const reqSubLabel = document.getElementById("requestSubLabel");
+        const allowTry = !currentItem?.noTry;
+        if (!allowTry) tryMode = false;
+
+        const editingPayload = allowTry && tryMode && ep.method !== "GET";
+        codeDisplay.classList.toggle("hidden", editingPayload);
+        editor.classList.toggle("hidden", !editingPayload);
+
+        if (currentItem?.mode === "connect" && !editingPayload) {
+          const client = AI_CONNECTORS.find(c => c.id === selectedConnectorId) || AI_CONNECTORS[0];
+          const key = getSavedKey() || "YOUR_API_KEY";
+          reqTitle.textContent = `${client.name} — ${client.location}`;
+          reqSubLabel.textContent = client.location;
+          codeDisplay.textContent = client.format(`${origin}/mcp`, key);
+          document.getElementById("centerContent").innerHTML = currentItem.renderCenter();
+        } else {
+          reqTitle.textContent = editingPayload ? `request — ${ep.path} (edit)` : "request — zsh";
+          reqSubLabel.textContent = editingPayload ? "request_body.json (editable)" : `${ep.method} ${ep.path}`;
+          codeDisplay.textContent = buildCodeSnippet(ep.method, ep.path, parsedBody);
+        }
+
+        authTerminal.classList.toggle("hidden", !allowTry || !tryMode);
+        responseTerminal.classList.toggle("hidden", !allowTry || !tryMode);
+        runRequestBtn.classList.toggle("hidden", !allowTry || !tryMode);
+        toggleTryBtn.classList.toggle("hidden", !allowTry);
+        toggleTryBtn.textContent = tryMode ? "Close" : "Try";
+        toggleTryBtn.classList.toggle("send", !tryMode);
+
+        if (editingPayload) autoSizeEditor(editor);
+      }
+
+      function selectItem(id) {
+        const found = navItems.find(x => x.id === id) || navItems[0];
+        if (!found) return;
+        currentItem = found;
+        document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.id === id));
+
+        const center = document.getElementById("centerContent");
+        if (found.renderCenter) {
+          center.innerHTML = found.renderCenter();
+        } else {
+          const op = found.op;
+          const schema = resolveSchema(op.requestBody?.content?.["application/json"]?.schema);
+          const props = schema.properties || {};
+          const reqSet = new Set(schema.required || []);
+          const scope = found.toolName ? (TOOL_SCOPES[found.toolName] || "read") : (found.path === "/health" ? "public" : "bearer");
+
+          const paramRows = Object.entries(props).map(([name, rawP]) => {
+            const p = resolveSchema(rawP);
+            const t = p.type || (p.anyOf ? p.anyOf.map(a => a.type).filter(Boolean).join(" | ") : "any");
+            return `
+              <div class="param-row">
+                <div class="param-head">
+                  <span class="param-name">${name}</span>
+                  <span class="param-meta">${t}</span>
+                  ${reqSet.has(name) ? '<span class="param-req">required</span>' : '<span class="param-meta">optional</span>'}
+                  ${p.default !== undefined ? `<span class="param-meta">default=${JSON.stringify(p.default)}</span>` : ""}
+                </div>
+                <div class="param-desc">${p.description || (p.title ? `${p.title} field.` : "JSON field passed to the tool.")}</div>
+              </div>
+            `;
+          }).join("") || '<div class="param-row"><div class="param-desc">No arguments required.</div></div>';
+
+          center.innerHTML = `
+            <div class="breadcrumb">${found.group} / ${found.title}</div>
+            <h1 class="page-title">${op.summary || found.title}</h1>
+            <div class="endpoint-line">
+              <span class="endpoint-method ${found.method.toLowerCase()}">${found.method}</span>
+              <span class="endpoint-path">${origin}${found.path}</span>
+              <span class="endpoint-scope">${scope === "public" ? "public" : `scope: ${scope}`}</span>
+            </div>
+            <p class="doc-prose">${(op.description || "").replace(/\n\n/g, "<br/><br/>").replace(/`([^`]+)`/g, "<code>$1</code>")}</p>
+            <div class="section-block">
+              <h2 class="section-title">Headers</h2>
+              ${found.path === "/health" ? '<div class="param-row"><div class="param-desc">None required.</div></div>' : `
+                <div class="param-row">
+                  <div class="param-head"><span class="param-name">Authorization</span><span class="param-meta">string</span><span class="param-req">required</span></div>
+                  <div class="param-desc"><code>Authorization: Bearer timetable_live_...</code></div>
+                </div>
+              `}
+            </div>
+            <div class="section-block">
+              <h2 class="section-title">${found.method === "GET" ? "Query Parameters" : "Request Body"}</h2>
+              ${paramRows}
+            </div>
+          `;
+        }
+
+        document.getElementById("respMeta").className = "resp-meta";
+        document.getElementById("respMeta").textContent = "application/json";
+        document.getElementById("responseDisplay").textContent = JSON.stringify({ ready: true, endpoint: found.endpoint.path }, null, 2);
+        renderRightPane();
+        history.replaceState(null, "", `#${id}`);
+      }
+
+      function renderSidebar(filter = "") {
+        const q = filter.trim().toLowerCase();
+        const groups = {};
+        for (const item of navItems) {
+          if (q && !(`${item.title} ${item.group} ${item.path || ""}`.toLowerCase().includes(q))) continue;
+          (groups[item.group] = groups[item.group] || []).push(item);
+        }
+        const side = document.getElementById("sidebarNav");
+        side.innerHTML = Object.entries(groups).map(([g, items]) => `
+          <div class="nav-group">
+            <div class="nav-group-title">${g}</div>
+            ${items.map(it => `
+              <button class="nav-item ${currentItem?.id === it.id ? "active" : ""}" data-id="${it.id}" type="button">
+                <span class="nav-label">${it.title}</span>
+                <span class="method-text ${it.methodClass}">${it.methodLabel}</span>
+              </button>
+            `).join("")}
+          </div>
+        `).join("") || '<div style="padding:10px;font-size:12.5px;color:#6b7280;">No matches.</div>';
+      }
+
+      async function loadOpenApi() {
+        const res = await fetch("/openapi.json");
+        openapi = await res.json();
+        const built = [...GUIDES];
+        for (const [path, methods] of Object.entries(openapi.paths || {})) {
+          for (const [methodLower, op] of Object.entries(methods)) {
+            const method = methodLower.toUpperCase();
+            const toolName = op["x-mcp-tool"] || null;
+            if (!toolName || toolName === "check_backend_status") continue;
+            const group = classifyToolGroup(toolName);
+            const schema = op.requestBody?.content?.["application/json"]?.schema;
+            built.push({
+              id: toolName ? `tool-${toolName}` : `ep-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+              group,
+              title: toolName || path,
+              methodLabel: method,
+              methodClass: methodLower,
+              method,
+              path,
+              toolName,
+              op,
+              endpoint: { method, path, sampleBody: method === "GET" ? null : sampleFromSchema(schema) }
+            });
+          }
+        }
+        navItems = built;
+        renderSidebar();
+        const hashId = window.location.hash.replace(/^#/, "");
+        selectItem(navItems.some(x => x.id === hashId) ? hashId : GUIDES[0].id);
+      }
+
+      document.getElementById("sidebarNav").addEventListener("click", e => {
+        const btn = e.target.closest(".nav-item");
+        if (btn) selectItem(btn.dataset.id);
+      });
+
+      document.getElementById("centerContent").addEventListener("click", e => {
+        const btn = e.target.closest("[data-connect-id]");
+        if (!btn) return;
+        selectedConnectorId = btn.dataset.connectId;
+        selectItem("guide-connect");
+      });
+
+      document.getElementById("searchInput").addEventListener("input", e => renderSidebar(e.target.value));
+      window.addEventListener("keydown", e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          document.getElementById("searchInput").focus();
+        }
+      });
+
+      document.getElementById("payloadEditor").addEventListener("input", renderRightPane);
+      window.addEventListener("resize", () => autoSizeEditor(document.getElementById("payloadEditor")));
+
+      document.getElementById("toggleTryBtn").addEventListener("click", () => {
+        tryMode = !tryMode;
+        renderRightPane();
+      });
+
+      document.getElementById("copyCodeBtn").addEventListener("click", async () => {
+        const btn = document.getElementById("copyCodeBtn");
+        try {
+          await navigator.clipboard.writeText(document.getElementById("codeDisplay").textContent);
+          btn.textContent = "Copied";
+          setTimeout(() => (btn.textContent = "Copy"), 1500);
+        } catch { btn.textContent = "Failed"; }
+      });
+
+      document.getElementById("runRequestBtn").addEventListener("click", async () => {
+        const ep = currentItem.endpoint;
+        const meta = document.getElementById("respMeta");
+        const out = document.getElementById("responseDisplay");
+        const headers = {};
+        const key = getSavedKey();
+        if (key) headers["Authorization"] = `Bearer ${key}`;
+        let body = undefined;
+        if (ep.method !== "GET") {
+          headers["Content-Type"] = "application/json";
+          if (ep.path === "/mcp") {
+            headers["Accept"] = "application/json, text/event-stream";
+          }
+          body = document.getElementById("payloadEditor").value || "{}";
+        }
+        const t0 = performance.now();
+        meta.className = "resp-meta";
+        meta.textContent = "Sending...";
+        try {
+          const res = await fetch(ep.path, { method: ep.method, headers, body });
+          const ms = Math.round(performance.now() - t0);
+          const text = await res.text();
+          meta.className = `resp-meta ${res.ok ? "ok" : "err"}`;
+          meta.textContent = `${res.status} ${res.statusText} (${ms} ms)`;
+          try { out.textContent = JSON.stringify(JSON.parse(text), null, 2); }
+          catch { out.textContent = text; }
+        } catch (err) {
+          meta.className = "resp-meta err";
+          meta.textContent = "Request failed";
+          out.textContent = String(err);
+        }
+      });
+
+      const keyInput = document.getElementById("apiKeyInput");
+      const authMsg = document.getElementById("authMsg");
+      keyInput.value = getSavedKey();
+
+      keyInput.addEventListener("input", () => {
+        const val = keyInput.value.trim();
+        if (val) localStorage.setItem(STORAGE_KEY, val);
+        else localStorage.removeItem(STORAGE_KEY);
+        renderRightPane();
+      });
+
+      document.getElementById("verifyKeyBtn").addEventListener("click", async () => {
+        const val = keyInput.value.trim();
+        if (!val) return;
+        localStorage.setItem(STORAGE_KEY, val);
+        renderRightPane();
+        authMsg.className = "auth-msg";
+        authMsg.textContent = "Verifying...";
+        try {
+          const res = await fetch("/mcp/auth-check", { headers: { Authorization: `Bearer ${val}` } });
+          if (res.ok) { authMsg.className = "auth-msg ok"; authMsg.textContent = "Authenticated"; }
+          else {
+            const d = await res.json().catch(() => ({}));
+            authMsg.className = "auth-msg err";
+            authMsg.textContent = d.detail || `Rejected (${res.status})`;
+          }
+        } catch { authMsg.className = "auth-msg err"; authMsg.textContent = "Connection error"; }
+      });
+      document.getElementById("clearKeyBtn").addEventListener("click", () => {
+        keyInput.value = "";
+        localStorage.removeItem(STORAGE_KEY);
+        authMsg.className = "auth-msg";
+        authMsg.textContent = "Cleared.";
+        renderRightPane();
+      });
+
+      loadOpenApi();
+    })();
+  </script>
+</body>
+</html>
