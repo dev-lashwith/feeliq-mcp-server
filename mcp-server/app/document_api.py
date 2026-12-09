@@ -17,7 +17,13 @@ from .crop import CropDetectionError, _render_pdf_page, decode_image, detect_tim
 from .database import database
 from .grid import GridDetectionError, analyze_table_grid
 from .ollama_client import OllamaError, extract_page_entities
-from .page_analysis import analyze_page_layout, extract_page_metadata_hints, normalize_page_extraction
+from .page_analysis import (
+    analyze_page_layout,
+    extract_legend_from_page,
+    extract_page_metadata_hints,
+    merge_page_extractions,
+    normalize_page_extraction,
+)
 from .processing import extract_table_from_crop
 from .schedule_parser import sync_timetable_schedule
 from .validation import TableValidationError, validate_and_complete_table
@@ -753,6 +759,8 @@ async def analyze_original_page(timetable_id: str) -> dict:
                 ocr_layout = stored_layout
         except ValueError:
             ocr_layout = None
+    crop_box = json.loads(row["crop_json"]) if row["crop_json"] else None
+    deterministic = extract_legend_from_page(image, ocr_layout, crop_box)
     try:
         if ocr_layout is None:
             if pdf_path.is_file():
@@ -761,12 +769,20 @@ async def analyze_original_page(timetable_id: str) -> dict:
                     ocr_layout = analyze_page_layout(image, pdf_page)
             else:
                 ocr_layout = analyze_page_layout(image, None)
+            deterministic = extract_legend_from_page(image, ocr_layout, crop_box)
         raw = await extract_page_entities(image, ocr_layout)
-        extraction = normalize_page_extraction(raw)
+        ai_extraction = normalize_page_extraction(raw)
+        extraction = merge_page_extractions(ai_extraction, deterministic)
     except OllamaError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+        if deterministic["faculty"] or deterministic["subjects"]:
+            extraction = deterministic
+        else:
+            raise HTTPException(status_code=502, detail=str(error)) from error
     except ValueError as error:
-        raise HTTPException(status_code=502, detail=f"The page extraction could not be validated: {error}") from error
+        if deterministic["faculty"] or deterministic["subjects"]:
+            extraction = deterministic
+        else:
+            raise HTTPException(status_code=502, detail=f"The page extraction could not be validated: {error}") from error
     confidence_values = [
         item["confidence"]
         for key in ("faculty", "subjects", "relationships")

@@ -59,8 +59,12 @@ def test_api_key_scopes_enforce_read_extract_and_approve():
         admin_security.current_mcp_key_scope.reset(tok)
 
 
-def test_rate_limiter_blocks_over_quota_with_429(monkeypatch):
-    admin_security._rate_buckets.clear()
+def test_rate_limiter_blocks_over_quota_with_429(monkeypatch, tmp_path):
+    storage = tmp_path / "store"
+    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
+    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
+    monkeypatch.setattr(database_module, "_initialized", False)
+    database_module.initialize_database()
     monkeypatch.setattr("asyncio.to_thread", _inline_to_thread)
     monkeypatch.setattr(
         "app.mcp_api_main.authenticate_mcp_key",
@@ -83,10 +87,13 @@ def test_rate_limiter_blocks_over_quota_with_429(monkeypatch):
     r2 = _run_coro(require_mcp_api_key(_DummyRequest(), _ok))
     r3 = _run_coro(require_mcp_api_key(_DummyRequest(), _ok))
     assert r1.status_code == 200
+    assert r1.headers["X-RateLimit-Limit"] == "2"
+    assert r1.headers["X-RateLimit-Remaining"] == "1"
     assert r2.status_code == 200
+    assert r2.headers["X-RateLimit-Remaining"] == "0"
     assert r3.status_code == 429
+    assert r3.headers["X-RateLimit-Remaining"] == "0"
     assert int(r3.headers["Retry-After"]) >= 1
-    admin_security._rate_buckets.clear()
 
 
 def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, tmp_path):
@@ -116,7 +123,7 @@ def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, t
     assert "/mcp/tools/detect_schedule_clashes" in schema["paths"]
     upload_props = schema["paths"]["/mcp/tools/upload_pdf"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"]
     assert "ctx" not in upload_props
-    assert schema["x-mcp"]["toolCount"] == 27
+    assert schema["x-mcp"]["toolCount"] == 26
 
     docs_resp = _run_coro(mcp_documentation())
     docs_html = docs_resp.body.decode("utf-8")
@@ -126,8 +133,16 @@ def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, t
         "/openapi.json",
         "Timetable Analyzer MCP API - OpenAPI",
         "/assets/feeliq-logo.png",
-        "27 MCP Tools",
+        "26 MCP Tools",
         "4 MCP Resources",
         "audit_campus_schedules",
     ):
         assert marker in docs_html
+
+
+def test_rest_tool_call_handles_missing_mcp_request_context(monkeypatch):
+    from mcp.server.fastmcp import Context
+    from app.mcp_server import _report_progress, mcp
+
+    ctx = Context(fastmcp=mcp)
+    assert _run_coro(_report_progress(ctx, 0.1, 1.0, "progress")) is None

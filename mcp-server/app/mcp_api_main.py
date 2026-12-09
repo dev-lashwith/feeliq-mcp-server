@@ -11,7 +11,14 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp.exceptions import ToolError
 
-from .admin_security import authenticate_mcp_key, check_mcp_rate_limit, current_mcp_key_id, current_mcp_key_scope
+from .admin_security import (
+    authenticate_mcp_key,
+    check_mcp_rate_limit,
+    current_mcp_auth_info,
+    current_mcp_key_id,
+    current_mcp_key_scope,
+    enforce_mcp_bearer_auth,
+)
 from .config import CORS_ALLOWED_ORIGINS
 from .database import initialize_database
 from .document_api import get_page_crop as backend_get_page_crop
@@ -55,42 +62,17 @@ async def require_mcp_api_key(request, call_next):
     protected = (
         path == "/mcp"
         or path == "/mcp/auth-check"
+        or path == "/mcp/whoami"
         or path.startswith("/mcp/tools/")
         or path.startswith("/api/pages/")
     )
-    if protected and request.method != "OPTIONS":
-        scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not credential.strip():
-            return JSONResponse(
-                {"detail": "A valid MCP API key is required in the Authorization: Bearer header."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        authenticated = await asyncio.to_thread(authenticate_mcp_key, credential.strip())
-        if not authenticated:
-            return JSONResponse(
-                {"detail": "MCP API key is invalid, expired, revoked, or assigned to a suspended user."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        allowed, retry_after = check_mcp_rate_limit(
-            str(authenticated["key_id"]),
-            authenticated.get("rate_limit_per_min"),
-        )
-        if not allowed:
-            return JSONResponse(
-                {"detail": "Rate limit exceeded for this MCP API key. Slow down and retry."},
-                status_code=429,
-                headers={"Retry-After": str(retry_after)},
-            )
-        context_token = current_mcp_key_id.set(authenticated["key_id"])
-        scope_token = current_mcp_key_scope.set(authenticated.get("scope", "approve"))
-        try:
-            return await call_next(request)
-        finally:
-            current_mcp_key_scope.reset(scope_token)
-            current_mcp_key_id.reset(context_token)
-    return await call_next(request)
+    return await enforce_mcp_bearer_auth(
+        request,
+        call_next,
+        protected=protected,
+        auth_fn=authenticate_mcp_key,
+        rate_limit_fn=check_mcp_rate_limit,
+    )
 
 
 @app.get("/health", summary="Check MCP API readiness")
@@ -101,6 +83,24 @@ async def health() -> dict:
 @app.get("/mcp/auth-check", summary="Check an MCP API key")
 async def auth_check() -> dict:
     return {"authenticated": current_mcp_key_id.get() is not None}
+
+
+@app.get("/mcp/whoami", summary="Inspect the authenticated MCP API key")
+async def whoami() -> dict:
+    info = current_mcp_auth_info.get() or {}
+    return {
+        "authenticated": current_mcp_key_id.get() is not None,
+        "key_id": current_mcp_key_id.get(),
+        "key_name": info.get("key_name"),
+        "key_prefix": info.get("key_prefix"),
+        "scope": info.get("scope", current_mcp_key_scope.get()),
+        "user_id": info.get("user_id"),
+        "user_name": info.get("user_name"),
+        "user_email": info.get("user_email"),
+        "rate_limit_per_min": info.get("rate_limit_per_min"),
+        "allowed_cidrs": info.get("allowed_cidrs") or "",
+        "expires_at": info.get("expires_at"),
+    }
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)

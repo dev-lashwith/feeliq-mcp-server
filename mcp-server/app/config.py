@@ -11,6 +11,11 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "minicpm-v4.6:latest").strip() or "mini
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180"))
 OLLAMA_CONCURRENCY = max(1, int(os.getenv("OLLAMA_CONCURRENCY", "4")))
 MCP_RATE_LIMIT_PER_MIN = max(0, int(os.getenv("MCP_RATE_LIMIT_PER_MIN", "120")))
+MCP_KEY_PEPPER = os.getenv("MCP_KEY_PEPPER", "").strip()
+AUTH_CACHE_TTL_SECONDS = max(0, int(os.getenv("AUTH_CACHE_TTL_SECONDS", "15")))
+TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "false").strip().lower() in {"1", "true", "yes"}
+ADMIN_LOGIN_MAX_ATTEMPTS = max(3, int(os.getenv("ADMIN_LOGIN_MAX_ATTEMPTS", "5")))
+ADMIN_LOGIN_LOCKOUT_MINUTES = max(1, int(os.getenv("ADMIN_LOGIN_LOCKOUT_MINUTES", "15")))
 CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "")
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
@@ -19,6 +24,5 @@ MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "100"))
 STORAGE_ROOT = Path(
     os.getenv("TIMETABLE_STORAGE_DIR", str(Path(__file__).resolve().parents[1] / "data"))
 ).expanduser().resolve()
-MCP_INBOX_DIR = Path(os.getenv("MCP_INBOX_DIR", str(STORAGE_ROOT / "inbox"))).expanduser().resolve()
 ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "").strip().lower()
 ADMIN_BOOTSTRAP_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "")

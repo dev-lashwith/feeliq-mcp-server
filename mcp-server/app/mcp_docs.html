@@ -601,7 +601,7 @@
         delete_document: "approve", delete_timetable: "approve",
         approve_timetable: "approve", verify_faculty_extraction: "approve",
         upload_pdf: "extract", upload_image: "extract", extract_image_or_pdf: "extract",
-        upload_pdf_from_inbox: "extract", set_manual_crop: "extract", extract_timetable: "extract",
+        set_manual_crop: "extract", extract_timetable: "extract",
         analyze_faculty_table: "extract", save_timetable_corrections: "extract", reindex_schedules: "extract"
       };
 
@@ -785,7 +785,7 @@
               <code>POST /mcp/tools/{tool_name}</code>.
             </p>
             <div class="overview-list">
-              <div class="overview-row"><h3>27 MCP Tools</h3><p>PDF/image upload, crop &amp; concurrent OCR, full-legend extraction, free-faculty/room queries, clash audits, and Excel export.</p></div>
+              <div class="overview-row"><h3>26 MCP Tools</h3><p>PDF/image upload, crop &amp; concurrent OCR, full-legend extraction, free-faculty/room queries, clash audits, and Excel export.</p></div>
               <div class="overview-row"><h3>4 MCP Resources</h3><p><code>timetable://list</code>, <code>timetable://{timetable_id}</code>, <code>schedule://clashes</code>, <code>schedule://workload</code>.</p></div>
               <div class="overview-row"><h3>2 MCP Prompts</h3><p><code>audit_campus_schedules</code> and <code>find_proxy_teacher</code>.</p></div>
               <div class="overview-row"><h3>Authentication &amp; Scopes</h3><p>Pass <code>Authorization: Bearer &lt;key&gt;</code>. Keys support <code>read</code>, <code>extract</code>, and <code>approve</code> scopes plus per-key rate limits.</p></div>
@@ -878,7 +878,7 @@
       }
 
       function classifyToolGroup(name) {
-        if (["upload_pdf", "upload_image", "upload_pdf_from_inbox", "list_documents", "delete_document"].includes(name)) return "Ingestion & Documents";
+        if (["upload_pdf", "upload_image", "list_documents", "delete_document"].includes(name)) return "Ingestion & Documents";
         if (["preview_image", "extract_image_or_pdf", "list_timetables", "get_timetable", "get_page_image", "set_manual_crop", "extract_timetable", "analyze_faculty_table", "save_timetable_corrections", "approve_timetable", "verify_faculty_extraction", "delete_timetable"].includes(name)) return "Extraction & Verification";
         if (["reindex_schedules", "query_timetable_slots", "find_free_faculty", "find_free_rooms", "get_faculty_schedule", "get_weekly_workload_audit", "detect_schedule_clashes"].includes(name)) return "Schedule Intelligence";
         if (name.startsWith("export_")) return "Workbook Exports";

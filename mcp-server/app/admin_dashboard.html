@@ -4,201 +4,874 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Timetable Analyzer · Admin</title>
+  <title>Timetable Analyzer · Admin Console</title>
   <style>
-    :root{--ink:#122a36;--muted:#6c818a;--line:#e0e9e8;--canvas:#f3f7f5;--surface:#fff;--nav:#112b37;--mint:#37d6ac;--green:#15775e;--red:#b74747;--amber:#a56b10;--shadow:0 18px 55px rgba(25,58,65,.08)}
-    *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:inherit}.hidden{display:none!important}
-    .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 20% 10%,#d8f5e9 0,transparent 35%),var(--canvas)}.login-card{width:min(440px,100%);padding:34px;background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow)}.brand-mark{display:grid;place-items:center;width:46px;height:46px;border-radius:15px;background:var(--nav);color:var(--mint);font-weight:900;letter-spacing:-2px}.eyebrow{text-transform:uppercase;letter-spacing:.15em;color:var(--green);font-size:11px;font-weight:800;margin:22px 0 8px}.login-card h1{font-size:28px;margin:0 0 10px;letter-spacing:-.04em}.subtle{color:var(--muted);line-height:1.55}.field{display:grid;gap:7px;margin:18px 0}.field label{font-size:12px;font-weight:750;color:#47606a}.field input,.field select,.field textarea,.filter-input{width:100%;padding:11px 12px;border:1px solid #d8e3e1;border-radius:10px;background:white;color:var(--ink);outline:none}.field input:focus,.field select:focus,.field textarea:focus,.filter-input:focus{border-color:#69cbb1;box-shadow:0 0 0 3px #37d6ac22}.btn{border:0;border-radius:10px;padding:10px 14px;background:var(--nav);color:white;font-weight:750}.btn:hover{filter:brightness(1.13)}.btn-primary{background:var(--green);color:white}.btn-soft{background:#e8f3ef;color:#20634f}.btn-danger{background:#fff0ef;color:var(--red)}.btn-plain{background:transparent;color:var(--muted);padding:8px}.btn-sm{font-size:12px;padding:7px 10px}.wide{width:100%}.notice{padding:12px 14px;background:#fff6e4;border:1px solid #f1dcae;border-radius:12px;color:#765114;line-height:1.5;font-size:13px;margin:16px 0}.error{color:var(--red);font-size:13px;min-height:18px;margin-top:10px}.success{color:var(--green)}
-    .app-shell{min-height:100vh;display:grid;grid-template-columns:244px minmax(0,1fr)}.sidebar{background:var(--nav);color:#d8e7e9;padding:22px 16px;display:flex;flex-direction:column;gap:26px}.side-brand{display:flex;align-items:center;gap:11px;padding:4px 8px}.side-brand .brand-mark{flex:0 0 40px;width:40px;height:40px;border-radius:12px;font-size:13px}.side-brand strong{display:block;color:white;font-size:13px}.side-brand small{display:block;color:#9db4b8;margin-top:3px}.nav-label{font-size:10px;letter-spacing:.15em;text-transform:uppercase;color:#829ca3;padding:0 10px 8px}.nav-list{display:grid;gap:5px}.nav-btn{border:0;background:transparent;color:#b7cbce;text-align:left;padding:11px 12px;border-radius:10px;display:flex;gap:10px;align-items:center;font-size:13px;font-weight:700}.nav-btn:hover,.nav-btn.active{background:#204352;color:white}.nav-icon{width:19px;text-align:center;color:var(--mint)}.side-foot{margin-top:auto;border-top:1px solid #294553;padding:14px 9px;color:#9db4b8;font-size:11px;line-height:1.5}.local-pill{display:inline-flex;align-items:center;gap:7px;border:1px solid #cce8dc;background:#effaf5;color:#22694f;padding:7px 10px;border-radius:99px;font-size:11px;font-weight:800}.local-pill i{width:7px;height:7px;background:#29ad7f;border-radius:50%}
-    .main{min-width:0}.topbar{height:76px;background:#ffffffd9;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 34px;position:sticky;top:0;z-index:3;backdrop-filter:blur(12px)}.top-title{font-weight:800;letter-spacing:-.02em}.top-actions{display:flex;align-items:center;gap:10px}.admin-chip{font-size:12px;color:var(--muted);margin-right:8px}.content{max-width:1450px;margin:auto;padding:32px 34px 52px}.view{display:none}.view.active{display:block}.view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:23px}.view-head h1{font-size:27px;letter-spacing:-.045em;margin:0 0 7px}.view-head p{margin:0;color:var(--muted);font-size:13px}.eyebrow.compact{margin:0 0 8px}.grid{display:grid;gap:16px}.metrics-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 18px rgba(31,70,70,.025)}.metric{padding:18px 20px;position:relative;overflow:hidden}.metric:after{content:"";position:absolute;width:78px;height:78px;border-radius:50%;background:#e5f7ef;right:-18px;top:-23px}.metric-label{font-size:12px;color:var(--muted);font-weight:650;position:relative;z-index:1}.metric-value{font-size:30px;font-weight:850;letter-spacing:-.05em;margin-top:12px;position:relative;z-index:1}.metric-foot{font-size:11px;color:var(--muted);margin-top:4px}.overview-grid{grid-template-columns:minmax(0,1.55fr) minmax(300px,.95fr);margin-top:16px}.panel{padding:20px}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:18px}.panel-head h2{font-size:15px;margin:0;letter-spacing:-.02em}.panel-head p{margin:5px 0 0;font-size:11px;color:var(--muted)}.chart{height:206px;display:flex;align-items:flex-end;gap:7px;padding:12px 4px 22px;border-bottom:1px solid var(--line)}.bar-col{height:100%;flex:1;display:flex;align-items:flex-end;position:relative;min-width:4px}.bar{width:100%;min-height:3px;border-radius:5px 5px 2px 2px;background:linear-gradient(180deg,#4de0b5,#168568);position:relative}.bar.failed{background:#d77870}.bar-col span{position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font-size:9px;color:#91a1a4;white-space:nowrap}.legend{display:flex;gap:14px;font-size:10px;color:var(--muted)}.legend b{display:inline-block;width:7px;height:7px;border-radius:2px;background:#31bd91;margin-right:4px}.legend .bad{background:#d77870}.top-key-list{display:grid;gap:12px}.top-key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;font-size:12px}.top-key small{color:var(--muted)}.key-meter{grid-column:1/3;height:5px;border-radius:8px;background:#edf3f1;overflow:hidden}.key-meter i{display:block;height:100%;background:#32c49a;border-radius:8px}.panel-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    .table-card{overflow:hidden}.table-tools{display:flex;gap:10px;align-items:center}.filter-input{max-width:260px;padding:9px 11px;font-size:12px}.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:680px}th{text-align:left;padding:12px 16px;background:#f8fbfa;color:#819196;font-size:10px;text-transform:uppercase;letter-spacing:.1em;font-weight:800;border-bottom:1px solid var(--line);white-space:nowrap}td{padding:13px 16px;border-bottom:1px solid #edf2f0;font-size:12px;vertical-align:middle}tr:last-child td{border-bottom:0}.primary-cell{font-weight:750}.secondary-cell{color:var(--muted);font-size:11px;margin-top:4px}.badge{display:inline-flex;border-radius:99px;padding:5px 8px;font-size:10px;font-weight:800;letter-spacing:.02em;background:#eaf5ef;color:#287154}.badge.revoked,.badge.suspended,.badge.failed{background:#fff0ef;color:var(--red)}.badge.expiring{background:#fff5dd;color:var(--amber)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#315762}.empty{padding:44px 20px;text-align:center;color:var(--muted);font-size:13px}.empty strong{display:block;color:var(--ink);font-size:14px;margin-bottom:5px}.modal{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-radius:20px;padding:0;box-shadow:0 26px 90px #102a3640}.modal::backdrop{background:#0c25368a;backdrop-filter:blur(3px)}.modal-inner{padding:25px}.modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}.modal-head h2{margin:0;font-size:20px;letter-spacing:-.03em}.modal-head p{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.close{border:0;background:#f1f5f3;border-radius:50%;width:30px;height:30px;color:#5f757c}.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px}.secret-box{margin-top:18px;background:#f3f8f6;border:1px solid #dbe8e3;border-radius:12px;padding:12px}.secret-box textarea{width:100%;min-height:84px;resize:vertical;border:0;background:transparent;color:var(--green);font-family:ui-monospace,monospace;word-break:break-all;outline:0}.toast{position:fixed;right:25px;bottom:25px;z-index:15;padding:12px 16px;border-radius:12px;background:var(--nav);color:white;box-shadow:var(--shadow);font-size:12px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}.toast.show{opacity:1;transform:translateY(0)}
-    @media(max-width:1050px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid{grid-template-columns:1fr}.app-shell{grid-template-columns:205px minmax(0,1fr)}.content{padding:26px 22px}.topbar{padding:0 22px}}
-    @media(max-width:700px){.app-shell{grid-template-columns:1fr}.sidebar{position:sticky;top:0;z-index:5;padding:10px 12px;gap:10px}.side-brand{padding:0 5px}.side-brand .brand-mark{width:34px;height:34px;flex-basis:34px}.sidebar .nav-label,.side-foot{display:none}.nav-list{display:flex;overflow:auto}.nav-btn{flex:0 0 auto;padding:9px 10px;font-size:11px}.topbar{height:60px;padding:0 14px}.admin-chip{display:none}.content{padding:22px 13px 38px}.metrics-grid{gap:9px}.metric{padding:14px}.metric-value{font-size:25px}.view-head{align-items:flex-start;flex-direction:column}.view-head h1{font-size:24px}.top-actions .btn{padding:8px 9px;font-size:11px}.table-tools{width:100%}.filter-input{max-width:none}.view-head .btn{width:100%}}
+    :root{
+      --bg:#f8f9fb;
+      --surface:#ffffff;
+      --ink:#111318;
+      --muted:#6e7582;
+      --line:#e8ebf0;
+      --line-soft:#f1f3f7;
+      --obsidian:#111318;
+      --teal:#0e9f88;
+      --teal-soft:#e8f8f5;
+      --violet:#7c3aed;
+      --violet-soft:#f3edff;
+      --lime:#84cc16;
+      --lime-soft:#ecfccb;
+      --amber:#ea580c;
+      --amber-soft:#ffedd5;
+      --red:#dc2626;
+      --red-soft:#fee2e2;
+      --shadow:0 1px 3px rgba(17,19,24,.03),0 10px 30px rgba(17,19,24,.04);
+      --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+    button,input,select,textarea{font:inherit}
+    button{cursor:pointer}
+    a{color:inherit}
+    .hidden{display:none!important}
+
+    /* Login */
+    .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 18% 12%,#f3edff 0,transparent 38%),radial-gradient(circle at 82% 85%,#e8f8f5 0,transparent 36%),var(--bg)}
+    .login-card{width:min(430px,100%);padding:34px;background:var(--surface);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+    .brand-row{display:flex;align-items:center;gap:10px}
+    .brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--obsidian);color:#fff;flex-shrink:0}
+    .eyebrow{text-transform:uppercase;letter-spacing:.12em;color:var(--violet);font-size:10px;font-weight:700;margin:20px 0 6px}
+    .login-card h1{font-size:26px;font-weight:600;margin:0 0 8px;letter-spacing:-.035em}
+    .subtle{color:var(--muted);line-height:1.5;font-size:13px}
+    .field{display:grid;gap:6px;margin:14px 0}
+    .field label{font-size:12px;font-weight:600;color:#394150}
+    .field input,.field select,.field textarea,.filter-input{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);outline:none;transition:border-color .15s,box-shadow .15s}
+    .field input:focus,.field select:focus,.field textarea:focus,.filter-input:focus{border-color:var(--obsidian);box-shadow:0 0 0 3px rgba(17,19,24,.06)}
+
+    /* Buttons */
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:#fff;color:var(--ink);font-weight:600;font-size:12.5px;transition:all .15s}
+    .btn:hover:not(:disabled){background:#f5f6f9;border-color:#d8dde6}
+    .btn:disabled{opacity:.45;cursor:not-allowed}
+    .btn-primary{background:var(--teal);border-color:var(--teal);color:#fff}
+    .btn-primary:hover:not(:disabled){background:#0c8b77;border-color:#0c8b77}
+    .btn-dark{background:var(--obsidian);border-color:var(--obsidian);color:#fff}
+    .btn-dark:hover:not(:disabled){background:#242833}
+    .btn-soft{background:#f5f6fa;border-color:var(--line);color:var(--ink)}
+    .btn-danger{background:#fff;border-color:#fecaca;color:var(--red)}
+    .btn-danger:hover:not(:disabled){background:var(--red-soft)}
+    .btn-plain{background:transparent;border-color:transparent;color:var(--muted);padding:7px 10px}
+    .btn-plain:hover:not(:disabled){background:#f2f4f8;color:var(--ink)}
+    .btn-sm{font-size:12px;padding:6px 10px;border-radius:8px}
+    .wide{width:100%}
+    .notice{padding:12px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;color:#92400e;line-height:1.5;font-size:12.5px;margin:14px 0}
+    .error{color:var(--red);font-size:12.5px;min-height:18px;margin-top:8px}
+    .success{color:var(--teal)}
+
+    /* Shell (Boston clean white sidebar + Nodus top nav pills) */
+    .app-shell{min-height:100vh;display:grid;grid-template-columns:236px minmax(0,1fr)}
+    .sidebar{background:var(--surface);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:22px;position:sticky;top:0;height:100vh}
+    .side-brand{display:flex;align-items:center;gap:10px;padding:4px 8px}
+    .side-brand strong{display:block;font-size:14px;font-weight:700;letter-spacing:-.02em}
+    .side-brand small{display:block;color:var(--muted);font-size:11px}
+    .nav-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#9aa1ae;padding:0 10px 8px;font-weight:700}
+    .nav-list{display:grid;gap:4px}
+    .nav-btn{border:0;background:transparent;color:#4f5664;text-align:left;padding:9px 12px;border-radius:10px;display:flex;gap:10px;align-items:center;font-size:13px;font-weight:550;transition:all .15s}
+    .nav-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;flex-shrink:0;opacity:.75}
+    .nav-btn:hover{background:#f4f5f8;color:var(--ink)}
+    .nav-btn.active{background:var(--obsidian);color:#fff;font-weight:600}
+    .nav-btn.active svg{opacity:1}
+    .side-foot{margin-top:auto;border-top:1px solid var(--line-soft);padding:14px 8px 4px;color:var(--muted);font-size:11px;line-height:1.5}
+
+    /* Main + Topbar */
+    .main{min-width:0;display:flex;flex-direction:column}
+    .topbar{height:68px;background:rgba(255,255,255,.92);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 28px;position:sticky;top:0;z-index:4;backdrop-filter:blur(10px)}
+    .top-left{display:flex;align-items:center;gap:16px;flex:1;min-width:0}
+    .search-box{position:relative;width:min(320px,100%)}
+    .search-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:#9aa1ae;pointer-events:none}
+    .search-box input{width:100%;padding:8px 12px 8px 34px;border:1px solid var(--line);border-radius:10px;background:#fafbfc;font-size:12.5px;color:var(--ink);outline:none}
+    .search-box input:focus{background:#fff;border-color:var(--obsidian)}
+    .top-pills{display:flex;align-items:center;gap:4px;overflow:auto}
+    .top-pill{border:0;background:transparent;color:var(--muted);padding:6px 13px;border-radius:999px;font-size:12px;font-weight:550;white-space:nowrap}
+    .top-pill:hover{color:var(--ink);background:#f3f4f6}
+    .top-pill.active{background:var(--obsidian);color:#fff}
+    .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+    .priv-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fafbfc;color:var(--ink);padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:600}
+    .priv-pill i{width:6px;height:6px;border-radius:50%;background:var(--teal)}
+    .avatar-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600}
+    .avatar-dot{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,var(--violet),var(--teal));color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700}
+
+    /* Content */
+    .content{max-width:1440px;width:100%;margin:0 auto;padding:24px 28px 48px}
+    .view{display:none}
+    .view.active{display:block}
+    .view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:20px;flex-wrap:wrap}
+    .view-head h1{font-size:26px;font-weight:500;letter-spacing:-.035em;margin:0 0 4px}
+    .view-head p{margin:0;color:var(--muted);font-size:13px}
+    .eyebrow.compact{margin:0 0 4px}
+
+    /* Cards & 4-KPI Row (Boston proportions + Nodus clean hairline & badge pills) */
+    .grid{display:grid;gap:16px}
+    .metrics-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .card{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+    .metric{padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+    .metric-top{display:flex;align-items:center;gap:10px}
+    .kpi-icon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex-shrink:0}
+    .kpi-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
+    .kpi-amber{background:#fef3c7;color:#b45309}
+    .kpi-violet{background:var(--violet-soft);color:var(--violet)}
+    .kpi-coral{background:var(--amber-soft);color:var(--amber)}
+    .kpi-lime{background:var(--lime-soft);color:#4d7c0f}
+    .metric-label{font-size:12.5px;color:#4f5664;font-weight:550}
+    .metric-bottom{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+    .metric-value{font-size:30px;font-weight:600;letter-spacing:-.04em;line-height:1}
+    .delta-pill{font-size:11px;font-weight:650;padding:3px 8px;border-radius:999px;white-space:nowrap}
+    .delta-lime{background:var(--lime-soft);color:#3f6212}
+    .delta-violet{background:var(--violet-soft);color:var(--violet)}
+    .delta-muted{background:#f3f4f6;color:var(--muted)}
+    .metric-foot{font-size:11px;color:var(--muted)}
+
+    /* Charts & Overview Layout */
+    .overview-grid{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);margin-top:16px}
+    .panel{padding:18px 20px}
+    .panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+    .panel-head h2{font-size:15px;font-weight:600;margin:0;letter-spacing:-.02em}
+    .panel-head p{margin:3px 0 0;font-size:11.5px;color:var(--muted)}
+
+    /* Nodus + Boston Hybrid Telemetry Chart */
+    .nodus-strip{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding-bottom:12px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+    .nodus-stats{display:flex;gap:24px;flex-wrap:wrap}
+    .nodus-stat small{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
+    .nodus-stat strong{font-size:20px;font-weight:550;letter-spacing:-.03em;margin-right:6px}
+    .hero-total{text-align:right}
+    .hero-total strong{display:block;font-size:38px;font-weight:450;letter-spacing:-.045em;line-height:1}
+    .hero-total small{font-size:11px;color:var(--muted)}
+
+    .chart-stage{position:relative;margin-top:14px}
+    .chart-wrap{position:relative;height:210px;display:flex;align-items:flex-end;gap:6px;padding:18px 4px 24px;border-bottom:1px solid var(--line-soft)}
+    .chart-svg-overlay{position:absolute;inset:12px 4px 24px 4px;width:calc(100% - 8px);height:calc(100% - 36px);pointer-events:none;overflow:visible}
+    .bar-col{height:100%;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:6px;z-index:1}
+    .bar-hatched{width:100%;min-height:4px;border-radius:4px 4px 0 0;background:repeating-linear-gradient(-45deg,#b5ddd5,#b5ddd5 3px,#ffffff 3px,#ffffff 6px);border:1px solid #d4ebe6;border-bottom:0;transition:all .15s}
+    .bar-col.peak .bar-hatched,.bar-col:hover .bar-hatched{background:var(--teal);border-color:var(--teal)}
+    .bar-col.has-fail .bar-hatched{border-top:3px solid var(--violet)}
+    .bar-col span{position:absolute;bottom:-20px;font-size:10px;color:#8e95a2;white-space:nowrap}
+    .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);align-items:center}
+    .legend span{display:inline-flex;align-items:center;gap:5px}
+    .legend i{width:9px;height:9px;border-radius:3px;display:inline-block}
+
+    .top-key-list{display:grid;gap:12px}
+    .top-key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:12px}
+    .top-key small{color:var(--muted)}
+    .key-meter{grid-column:1/3;height:5px;border-radius:8px;background:#eef1f6;overflow:hidden}
+    .key-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--teal));border-radius:8px}
+
+    /* Tables (Boston clean listing style) */
+    .table-card{overflow:hidden;margin-top:16px}
+    .table-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .filter-input{max-width:210px;padding:7px 11px;font-size:12px;border-radius:9px;background:#fafbfc}
+    .table-scroll{overflow:auto}
+    table{width:100%;border-collapse:collapse;min-width:660px}
+    th{text-align:left;padding:11px 16px;background:#fafbfc;color:#7a8291;font-size:11px;font-weight:600;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line);white-space:nowrap}
+    td{padding:12px 16px;border-bottom:1px solid var(--line-soft);font-size:12.5px;vertical-align:middle}
+    tr:hover td{background:#fcfcfd}
+    tr:last-child td{border-bottom:0}
+    .primary-cell{font-weight:600;color:var(--ink)}
+    .secondary-cell{color:var(--muted);font-size:11.5px;margin-top:2px}
+    .badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 9px;font-size:11px;font-weight:600;background:#ecfdf5;color:#15803d}
+    .badge::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+    .badge.revoked,.badge.suspended,.badge.failed{background:var(--red-soft);color:var(--red)}
+    .badge.expiring{background:var(--amber-soft);color:#b45309}
+    .badge.scope-pill{background:var(--violet-soft);color:var(--violet)}
+    .badge.scope-pill::before{display:none}
+    .mono{font-family:var(--mono);font-size:12px;color:#394150}
+    .empty{padding:40px 20px;text-align:center;color:var(--muted);font-size:13px}
+    .empty strong{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
+    .pager{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line-soft);background:#fff;font-size:12px;color:var(--muted)}
+    .pager-btns{display:flex;gap:8px;align-items:center}
+    .row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+
+    /* Posture cards */
+    .posture-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+    .posture-item{padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fafbfc}
+    .posture-item small{display:block;color:var(--muted);font-size:11px;margin-bottom:5px}
+    .posture-item strong{font-size:15px;font-weight:600}
+
+    /* Modals & Toast */
+    .modal{width:min(520px,calc(100% - 28px));border:1px solid var(--line);border-radius:18px;padding:0;box-shadow:0 24px 80px rgba(17,19,24,.18)}
+    .modal::backdrop{background:rgba(17,19,24,.45);backdrop-filter:blur(3px)}
+    .modal-inner{padding:24px}
+    .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px}
+    .modal-head h2{margin:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
+    .modal-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+    .close{border:1px solid var(--line);background:#fff;border-radius:50%;width:28px;height:28px;color:var(--muted);display:grid;place-items:center}
+    .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+    .secret-box{margin-top:14px;background:#f8fafb;border:1px solid var(--line);border-radius:12px;padding:12px}
+    .secret-box textarea{width:100%;min-height:80px;resize:vertical;border:0;background:transparent;color:var(--teal);font-family:var(--mono);word-break:break-all;outline:0}
+    .toast{position:fixed;right:24px;bottom:24px;z-index:15;padding:11px 16px;border-radius:12px;background:var(--obsidian);color:#fff;box-shadow:var(--shadow);font-size:12.5px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+    .toast.show{opacity:1;transform:translateY(0)}
+
+    @media(max-width:1100px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid{grid-template-columns:1fr}.top-pills{display:none}}
+    @media(max-width:760px){.app-shell{grid-template-columns:1fr}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:12px}.sidebar .nav-label,.side-foot{display:none}.nav-list{display:flex;overflow:auto}.nav-btn{white-space:nowrap}.topbar{padding:0 14px}.content{padding:18px 14px 36px}.priv-pill{display:none}}
   </style>
 </head>
 <body>
   <section id="loginView" class="login-wrap">
     <div class="login-card">
-      <div class="brand-mark">TA</div>
-      <div class="eyebrow">Local control plane</div>
-      <h1>Admin dashboard</h1>
-      <p class="subtle">Manage API users and MCP access keys. Review tool activity and usage from this device.</p>
+      <div class="brand-row">
+        <div class="brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2" opacity=".6"/><rect x="3" y="13" width="8" height="8" rx="2" opacity=".6"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+        </div>
+        <strong>Timetable Analyzer</strong>
+      </div>
+      <div class="eyebrow">Production control plane</div>
+      <h1>Admin sign in</h1>
+      <p class="subtle">Manage API users, scoped/CIDR-restricted MCP keys, sessions, lockouts, and audit logs.</p>
       <div id="setupNotice" class="notice hidden"></div>
       <form id="loginForm">
         <div class="field"><label for="loginEmail">Admin email</label><input id="loginEmail" type="email" autocomplete="username" required></div>
         <div class="field"><label for="loginPassword">Password</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
-        <button class="btn btn-primary wide" type="submit">Sign in securely</button>
+        <button class="btn btn-dark wide" type="submit">Sign in</button>
         <div id="loginError" class="error"></div>
       </form>
-      <div class="subtle" style="font-size:11px;margin-top:16px">Admin console · localhost only · sessions expire after 12 hours</div>
+      <div class="subtle" style="font-size:11px;margin-top:14px">PBKDF2-SHA256 600k · Brute-force lockout · 12h sliding sessions</div>
     </div>
   </section>
 
   <div id="appView" class="app-shell hidden">
     <aside class="sidebar">
-      <div class="side-brand"><div class="brand-mark">TA</div><div><strong>Timetable Analyzer</strong><small>Admin control</small></div></div>
-      <div><div class="nav-label">Workspace</div><nav class="nav-list">
-        <button class="nav-btn active" data-view="overview"><span class="nav-icon">◫</span>Overview</button>
-        <button class="nav-btn" data-view="users"><span class="nav-icon">♙</span>API users</button>
-        <button class="nav-btn" data-view="keys"><span class="nav-icon">⌘</span>API keys</button>
-        <button class="nav-btn" data-view="activity"><span class="nav-icon">◷</span>Activity</button>
-      </nav></div>
-      <div class="side-foot">API secrets are hashed at rest and shown only once. This dashboard is intended for local use.</div>
+      <div class="side-brand">
+        <div class="brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2" opacity=".65"/><rect x="3" y="13" width="8" height="8" rx="2" opacity=".65"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+        </div>
+        <div><strong>Timetable Admin</strong><small>MCP Control Plane</small></div>
+      </div>
+      <div>
+        <div class="nav-label">Workspace</div>
+        <nav class="nav-list">
+          <button class="nav-btn active" data-view="overview">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            Overview
+          </button>
+          <button class="nav-btn" data-view="users">
+            <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            API Users
+          </button>
+          <button class="nav-btn" data-view="keys">
+            <svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+            API Keys
+          </button>
+          <button class="nav-btn" data-view="activity">
+            <svg viewBox="0 0 24 24"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg>
+            Auditlog
+          </button>
+          <button class="nav-btn" data-view="security">
+            <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Security &amp; Admins
+          </button>
+        </nav>
+      </div>
+      <div class="side-foot">Secrets are hashed at rest, optionally HMAC peppered, and enforced via SQLite WAL rate-limit buckets.</div>
     </aside>
+
     <div class="main">
-      <header class="topbar"><div class="top-title" id="sectionTitle">Overview</div><div class="top-actions"><span class="local-pill"><i></i>Local admin</span><span class="admin-chip" id="adminIdentity"></span><button id="changePasswordButton" class="btn btn-soft btn-sm">Password</button><button id="logoutButton" class="btn btn-plain btn-sm">Sign out</button></div></header>
+      <header class="topbar">
+        <div class="top-left">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="globalSearch" type="search" placeholder="Search users, keys, or audit events…">
+          </div>
+          <div class="top-pills">
+            <button class="top-pill active" data-view="overview">Summary</button>
+            <button class="top-pill" data-view="activity">Auditlog</button>
+            <button class="top-pill" data-view="keys">Keys</button>
+            <button class="top-pill" data-view="users">Users</button>
+            <button class="top-pill" data-view="security">Privileges</button>
+          </div>
+        </div>
+        <div class="top-actions">
+          <span class="priv-pill"><i></i>Endpoint Privileges</span>
+          <div class="avatar-chip"><span class="avatar-dot" id="adminAvatar">AD</span><span id="adminIdentity">Admin</span></div>
+          <button id="changePasswordButton" class="btn btn-soft btn-sm">Password</button>
+          <button id="logoutButton" class="btn btn-plain btn-sm">Sign out</button>
+        </div>
+      </header>
+
       <main class="content">
         <section id="view-overview" class="view active">
-          <div class="view-head"><div><div class="eyebrow compact">Control center</div><h1>Good to see you.</h1><p>Monitor your MCP API access and recent activity.</p></div><button class="btn btn-soft" data-refresh>↻ Refresh data</button></div>
+          <div class="view-head">
+            <div><h1 id="sectionTitle">Overview</h1><p>Real-time MCP API traffic, authorized credentials, latency, and security telemetry.</p></div>
+            <button class="btn btn-soft" data-refresh>Refresh data</button>
+          </div>
+
           <div class="grid metrics-grid">
-            <article class="card metric"><div class="metric-label">Active API users</div><div class="metric-value" id="metricUsers">—</div><div class="metric-foot">Enabled client accounts</div></article>
-            <article class="card metric"><div class="metric-label">Active API keys</div><div class="metric-value" id="metricKeys">—</div><div class="metric-foot">Non-expired keys for active users</div></article>
-            <article class="card metric"><div class="metric-label">Tool calls · 24 hours</div><div class="metric-value" id="metricCalls">—</div><div class="metric-foot">Calls across all MCP keys</div></article>
-            <article class="card metric"><div class="metric-label">Failed calls · 24 hours</div><div class="metric-value" id="metricFailures">—</div><div class="metric-foot">Tool calls that returned an error</div></article>
+            <article class="card metric">
+              <div class="metric-top"><div class="kpi-icon kpi-amber"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div><span class="metric-label">Active API Users</span></div>
+              <div class="metric-bottom"><div class="metric-value" id="metricUsers">—</div><span class="delta-pill delta-lime" id="metricUsersFoot">Enabled</span></div>
+            </article>
+            <article class="card metric">
+              <div class="metric-top"><div class="kpi-icon kpi-violet"><svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777z"/></svg></div><span class="metric-label">Authorized Keys</span></div>
+              <div class="metric-bottom"><div class="metric-value" id="metricKeys">—</div><span class="delta-pill delta-violet" id="metricKeysFoot">Active</span></div>
+            </article>
+            <article class="card metric">
+              <div class="metric-top"><div class="kpi-icon kpi-coral"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg></div><span class="metric-label">Tool Calls (24h)</span></div>
+              <div class="metric-bottom"><div class="metric-value" id="metricCalls">—</div><span class="delta-pill delta-muted" id="metricCallsFoot">Avg ms</span></div>
+            </article>
+            <article class="card metric">
+              <div class="metric-top"><div class="kpi-icon kpi-lime"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div><span class="metric-label">Alerts &amp; Failures</span></div>
+              <div class="metric-bottom"><div class="metric-value" id="metricFailures">—</div><span class="delta-pill delta-violet" id="metricSecurityFoot">Clear</span></div>
+            </article>
           </div>
+
           <div class="grid overview-grid">
-            <article class="card panel"><div class="panel-head"><div><h2>Usage over the last 24 hours</h2><p>Hourly MCP tool calls, with failures shown in red</p></div><div class="legend"><span><b></b>Successful</span><span><b class="bad"></b>Failed</span></div></div><div id="usageChart" class="chart"></div></article>
-            <article class="card panel"><div class="panel-head"><div><h2>Most active keys</h2><p>Ranked by tool calls in the last 24 hours</p></div></div><div id="topKeys" class="top-key-list"></div></article>
+            <article class="card panel">
+              <div class="nodus-strip">
+                <div class="nodus-stats">
+                  <div class="nodus-stat"><small>Authorized (24h)</small><strong id="nodusAuthCount">0</strong><span class="delta-pill delta-lime" id="nodusSuccessRate">100%</span></div>
+                  <div class="nodus-stat"><small>Protected Sessions</small><strong id="nodusSessions">0</strong><span class="delta-pill delta-lime">Active</span></div>
+                  <div class="nodus-stat"><small>Alerts / Failed</small><strong id="nodusAlerts">0</strong><span class="delta-pill delta-violet" id="nodusLockBadge">0 locked</span></div>
+                </div>
+                <div class="hero-total"><strong id="nodusHeroCalls">0</strong><small>Last 24 hours · hourly wave &amp; volume</small></div>
+              </div>
+              <div class="panel-head" style="margin-top:12px;margin-bottom:4px">
+                <div><h2>Request Telemetry</h2><p>Hatched teal volume bars overlaid with smoothed request spline</p></div>
+                <div class="legend"><span><i style="background:var(--teal)"></i>Peak hour</span><span><i style="background:#b5ddd5"></i>Traffic</span><span><i style="background:var(--violet)"></i>Spline / Alerts</span></div>
+              </div>
+              <div class="chart-stage">
+                <div id="usageChart" class="chart-wrap"></div>
+              </div>
+            </article>
+
+            <div class="grid">
+              <article class="card panel"><div class="panel-head"><div><h2>Most Active Keys</h2><p>Ranked by calls in last 24h</p></div></div><div id="topKeys" class="top-key-list"></div></article>
+              <article class="card panel"><div class="panel-head"><div><h2>Top MCP Tools · 24h</h2><p>Call volume &amp; average latency</p></div></div><div id="topTools" class="top-key-list"></div></article>
+            </div>
           </div>
-          <article class="card panel" style="margin-top:16px"><div class="panel-head"><div><h2>Latest activity</h2><p>API tool calls and admin changes</p></div><button class="btn btn-soft btn-sm" data-view="activity">View all</button></div><div class="table-scroll"><table><thead><tr><th>Time</th><th>Type</th><th>User / actor</th><th>Action</th><th>Result</th></tr></thead><tbody id="recentRows"></tbody></table></div><div id="recentEmpty" class="empty hidden"><strong>No activity recorded yet</strong>API tool calls will appear here once a client connects.</div></article>
+
+          <article class="card table-card">
+            <div class="panel panel-head" style="margin-bottom:0">
+              <div><h2>Recent Activity &amp; Auditlog</h2><p>Latest authenticated MCP tool executions and admin control actions</p></div>
+              <button class="btn btn-soft btn-sm" data-view="activity">View full auditlog</button>
+            </div>
+            <div class="table-scroll"><table><thead><tr><th>Time</th><th>Type</th><th>User / actor</th><th>Action</th><th>Result</th></tr></thead><tbody id="recentRows"></tbody></table></div>
+            <div id="recentEmpty" class="empty hidden"><strong>No activity recorded yet</strong>API tool calls will appear here once a client connects.</div>
+          </article>
         </section>
 
         <section id="view-users" class="view">
-          <div class="view-head"><div><div class="eyebrow compact">Client directory</div><h1>API users</h1><p>Create and suspend client identities that own MCP API keys.</p></div><button id="addUserButton" class="btn btn-primary">＋ Add API user</button></div>
-          <article class="card table-card"><div class="panel panel-head"><div><h2>All API users</h2><p>Suspending a user immediately revokes their active keys.</p></div><input id="userFilter" class="filter-input" placeholder="Search name or email"></div><div class="table-scroll"><table><thead><tr><th>User</th><th>Status</th><th>Keys</th><th>Total calls</th><th>Created</th><th></th></tr></thead><tbody id="userRows"></tbody></table></div><div id="userEmpty" class="empty hidden"><strong>No API users yet</strong>Add a user, then generate a key for them.</div></article>
+          <div class="view-head"><div><h1>API Users</h1><p>Create, edit, and suspend client identities that own MCP API keys.</p></div><button id="addUserButton" class="btn btn-primary">+ Add API user</button></div>
+          <article class="card table-card" style="margin-top:0">
+            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Client Directory</h2><p id="usersSummary">Loading users…</p></div><div class="table-tools"><select id="userStatusFilter" class="filter-input"><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></select><input id="userFilter" class="filter-input" placeholder="Search name, email, or notes"></div></div>
+            <div class="table-scroll"><table><thead><tr><th>User</th><th>Status</th><th>Active keys</th><th>Total calls</th><th>Created</th><th></th></tr></thead><tbody id="userRows"></tbody></table></div>
+            <div id="userEmpty" class="empty hidden"><strong>No matching API users</strong>Try clearing filters or add a new user.</div>
+            <div class="pager"><span id="usersPageInfo">0 total</span><div class="pager-btns"><button id="usersPrevBtn" class="btn btn-soft btn-sm" type="button">← Prev</button><button id="usersNextBtn" class="btn btn-soft btn-sm" type="button">Next →</button></div></div>
+          </article>
         </section>
 
         <section id="view-keys" class="view">
-          <div class="view-head"><div><div class="eyebrow compact">Access management</div><h1>MCP API keys</h1><p>Create, monitor, and revoke credentials for MCP clients.</p></div><div style="display:flex;gap:9px"><button id="testKeyButton" class="btn btn-soft">Test key</button><button id="addKeyButton" class="btn btn-primary">＋ Generate key</button></div></div>
-          <article class="card table-card"><div class="panel panel-head"><div><h2>Issued keys</h2><p>Only a key prefix is retained for identification. Full secrets are shown once.</p></div><div class="table-tools"><select id="keyStatusFilter" class="filter-input"><option value="">All statuses</option><option value="active">Active</option><option value="revoked">Revoked</option></select><input id="keyFilter" class="filter-input" placeholder="Search keys or users"></div></div><div class="table-scroll"><table><thead><tr><th>Key</th><th>Owner</th><th>Scope</th><th>Status</th><th>Usage</th><th>Last used</th><th>Expiry</th><th></th></tr></thead><tbody id="keyRows"></tbody></table></div><div id="keyEmpty" class="empty hidden"><strong>No API keys yet</strong>Generate a key after creating an API user.</div></article>
+          <div class="view-head"><div><h1>MCP API Keys</h1><p>Create, edit policies, rotate with optional grace windows, and revoke credentials.</p></div><div style="display:flex;gap:8px"><button id="testKeyButton" class="btn btn-soft">Test key</button><button id="addKeyButton" class="btn btn-primary">+ Generate key</button></div></div>
+          <article class="card table-card" style="margin-top:0">
+            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Issued Keys</h2><p id="keysSummary">Loading keys…</p></div><div class="table-tools"><select id="keyStatusFilter" class="filter-input"><option value="">All statuses</option><option value="active">Active</option><option value="revoked">Revoked</option></select><select id="keyScopeFilter" class="filter-input"><option value="">All scopes</option><option value="approve">approve</option><option value="extract">extract</option><option value="read">read</option></select><input id="keyFilter" class="filter-input" placeholder="Search key, user, or CIDR"></div></div>
+            <div class="table-scroll"><table><thead><tr><th>Key</th><th>Owner</th><th>Scope</th><th>Limits</th><th>Status</th><th>Usage</th><th>Last used</th><th>Expiry</th><th></th></tr></thead><tbody id="keyRows"></tbody></table></div>
+            <div id="keyEmpty" class="empty hidden"><strong>No matching API keys</strong>Try clearing filters or generate a new key.</div>
+            <div class="pager"><span id="keysPageInfo">0 total</span><div class="pager-btns"><button id="keysPrevBtn" class="btn btn-soft btn-sm" type="button">← Prev</button><button id="keysNextBtn" class="btn btn-soft btn-sm" type="button">Next →</button></div></div>
+          </article>
         </section>
 
         <section id="view-activity" class="view">
-          <div class="view-head"><div><div class="eyebrow compact">Audit trail</div><h1>Activity</h1><p>Recent MCP tool calls and admin changes. Tool arguments and timetable contents are not logged.</p></div><button class="btn btn-soft" data-refresh>↻ Refresh</button></div>
-          <article class="card table-card"><div class="panel panel-head"><div><h2>Activity history</h2><p id="activityCount">Loading recent events…</p></div><input id="activityFilter" class="filter-input" placeholder="Filter loaded events by user, key, or tool"></div><div class="table-scroll"><table><thead><tr><th>Time</th><th>Type</th><th>User / actor</th><th>Key prefix</th><th>Action</th><th>Result</th><th>Duration</th></tr></thead><tbody id="activityRows"></tbody></table></div><div id="activityEmpty" class="empty hidden"><strong>No activity yet</strong>API calls and admin actions will appear here.</div><div class="modal-actions" style="padding:0 18px 18px"><button id="loadOlderActivity" class="btn btn-soft hidden" type="button">Load older events</button></div></article>
+          <div class="view-head"><div><h1>Auditlog Overview</h1><p>Server-filtered stream across MCP tool executions and admin control-plane changes.</p></div><div style="display:flex;gap:8px"><button id="exportCsvButton" class="btn btn-dark" type="button">Export CSV</button><button class="btn btn-soft" data-refresh>Refresh</button></div></div>
+          <article class="card table-card" style="margin-top:0">
+            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Activity History</h2><p id="activityCount">Loading recent events…</p></div><div class="table-tools"><select id="activityKindFilter" class="filter-input"><option value="">All types</option><option value="api">MCP tool</option><option value="admin">Admin action</option></select><select id="activityResultFilter" class="filter-input"><option value="">All results</option><option value="1">Success</option><option value="0">Failed</option></select><input id="activityFilter" class="filter-input" placeholder="Search actor, key, or action"></div></div>
+            <div class="table-scroll"><table><thead><tr><th>Time</th><th>Type</th><th>User / actor</th><th>Key prefix</th><th>Action</th><th>Result</th><th>Duration</th></tr></thead><tbody id="activityRows"></tbody></table></div>
+            <div id="activityEmpty" class="empty hidden"><strong>No matching activity</strong>Adjust your filters or wait for MCP traffic.</div>
+            <div class="pager"><span id="activityPageInfo">0 total</span><div class="pager-btns"><button id="activityPrevBtn" class="btn btn-soft btn-sm" type="button">← Prev</button><button id="activityNextBtn" class="btn btn-soft btn-sm" type="button">Next →</button></div></div>
+          </article>
+        </section>
+
+        <section id="view-security" class="view">
+          <div class="view-head"><div><h1>Security &amp; Admins</h1><p>Inspect runtime cryptographic posture, active sessions, brute-force lockouts, and admin operators.</p></div><div style="display:flex;gap:8px"><button id="logoutAllButton" class="btn btn-danger" type="button">Revoke all sessions</button><button id="addAdminButton" class="btn btn-primary" type="button">+ Add admin</button></div></div>
+          <article class="card panel">
+            <div class="panel-head"><div><h2>Runtime Security &amp; Storage Posture</h2><p>Live SQLite WAL status and configured enforcement thresholds</p></div></div>
+            <div id="postureGrid" class="posture-grid"></div>
+          </article>
+          <div class="grid overview-grid">
+            <article class="card table-card" style="margin-top:0">
+              <div class="panel panel-head" style="margin-bottom:0"><div><h2>Active Admin Sessions</h2><p>Signed-in sessions across devices and IPs</p></div></div>
+              <div class="table-scroll"><table><thead><tr><th>Session</th><th>IP Address</th><th>User-Agent</th><th>Last seen</th><th>Expires</th></tr></thead><tbody id="sessionRows"></tbody></table></div>
+            </article>
+            <article class="card table-card" style="margin-top:0">
+              <div class="panel panel-head" style="margin-bottom:0"><div><h2>Brute-Force Lockouts</h2><p>Locked targets after repeated login failures</p></div></div>
+              <div class="table-scroll"><table><thead><tr><th>Target</th><th>Failures</th><th>Locked until</th><th></th></tr></thead><tbody id="lockoutRows"></tbody></table></div>
+              <div id="lockoutEmpty" class="empty hidden"><strong>No active lockouts</strong>Login attempt buckets are clear.</div>
+            </article>
+          </div>
+          <article class="card table-card">
+            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Administrator Accounts</h2><p>Operators permitted to access this control plane</p></div></div>
+            <div class="table-scroll"><table><thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Active sessions</th><th>Last login</th><th></th></tr></thead><tbody id="adminRows"></tbody></table></div>
+          </article>
         </section>
       </main>
     </div>
   </div>
 
-  <dialog id="userDialog" class="modal"><form id="userForm" class="modal-inner"><div class="modal-head"><div><h2>Add API user</h2><p>Give this client a name. You can issue one or more API keys after saving.</p></div><button type="button" class="close" data-close="userDialog">×</button></div><div class="field"><label for="userName">Name</label><input id="userName" maxlength="100" required placeholder="Research assistant"></div><div class="field"><label for="userEmail">Email</label><input id="userEmail" type="email" maxlength="254" required placeholder="person@example.com"></div><div class="field"><label for="userNotes">Notes (optional)</label><textarea id="userNotes" rows="3" maxlength="500" placeholder="Team, purpose, or owner details"></textarea></div><div id="userFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="userDialog">Cancel</button><button class="btn btn-primary" type="submit">Create user</button></div></form></dialog>
+  <!-- Dialogs (all IDs preserved) -->
+  <dialog id="userDialog" class="modal"><form id="userForm" class="modal-inner"><div class="modal-head"><div><h2>Add API user</h2><p>Create a client account before issuing scoped MCP keys.</p></div><button type="button" class="close" data-close="userDialog">×</button></div><div class="field"><label for="userName">Name</label><input id="userName" maxlength="100" required placeholder="Research assistant"></div><div class="field"><label for="userEmail">Email</label><input id="userEmail" type="email" maxlength="254" required placeholder="person@example.com"></div><div class="field"><label for="userNotes">Notes (optional)</label><textarea id="userNotes" rows="3" maxlength="500" placeholder="Team, purpose, or owner details"></textarea></div><div id="userFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="userDialog">Cancel</button><button class="btn btn-primary" type="submit">Create user</button></div></form></dialog>
 
-  <dialog id="keyDialog" class="modal"><form id="keyForm" class="modal-inner"><div class="modal-head"><div><h2>Generate MCP key</h2><p>Keys inherit the selected user's active or suspended state.</p></div><button type="button" class="close" data-close="keyDialog">×</button></div><div class="field"><label for="keyUser">API user</label><select id="keyUser" required></select></div><div class="field"><label for="keyName">Key label</label><input id="keyName" maxlength="100" required placeholder="Production MCP client"></div><div class="field"><label for="keyScope">Scope</label><select id="keyScope"><option value="approve" selected>Full access (read, extract &amp; approve)</option><option value="extract">Extract &amp; upload (read + extract)</option><option value="read">Read only (queries &amp; export)</option></select></div><div class="field"><label for="keyExpiry">Expiration</label><select id="keyExpiry"><option value="">Never expires</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></div><div id="keyFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="keyDialog">Cancel</button><button class="btn btn-primary" type="submit">Generate key</button></div></form></dialog>
+  <dialog id="editUserDialog" class="modal"><form id="editUserForm" class="modal-inner"><div class="modal-head"><div><h2>Edit API user</h2><p>Update display name or operational notes.</p></div><button type="button" class="close" data-close="editUserDialog">×</button></div><input id="editUserId" type="hidden"><div class="field"><label for="editUserName">Name</label><input id="editUserName" maxlength="100" required></div><div class="field"><label for="editUserNotes">Notes</label><textarea id="editUserNotes" rows="3" maxlength="500"></textarea></div><div id="editUserFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="editUserDialog">Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
 
-  <dialog id="secretDialog" class="modal"><div class="modal-inner"><div class="modal-head"><div><h2>Your new API key</h2><p class="success">Copy it now. The secret cannot be viewed again after you close this dialog.</p></div><button type="button" class="close" data-close="secretDialog">×</button></div><div class="secret-box"><textarea id="createdSecret" readonly aria-label="New API key"></textarea></div><div class="notice">Add this key to your MCP client's HTTP headers as <code>Authorization: Bearer &lt;key&gt;</code>.</div><div class="modal-actions"><button id="copyKeyButton" type="button" class="btn btn-soft">Copy key</button><button type="button" class="btn btn-primary" data-close="secretDialog">Done</button></div></div></dialog>
+  <dialog id="keyDialog" class="modal"><form id="keyForm" class="modal-inner"><div class="modal-head"><div><h2>Generate MCP key</h2><p>Keys inherit the selected user's active or suspended state.</p></div><button type="button" class="close" data-close="keyDialog">×</button></div><div class="field"><label for="keyUser">API user</label><select id="keyUser" required></select></div><div class="field"><label for="keyName">Key label</label><input id="keyName" maxlength="100" required placeholder="Production MCP client"></div><div class="field"><label for="keyScope">Scope</label><select id="keyScope"><option value="approve" selected>Full access (read, extract &amp; approve)</option><option value="extract">Extract &amp; upload (read + extract)</option><option value="read">Read only (queries &amp; export)</option></select></div><div class="field"><label for="keyRateLimit">Rate limit / min (optional)</label><input id="keyRateLimit" type="number" min="1" max="10000" placeholder="Server default"></div><div class="field"><label for="keyCidrs">Allowed CIDRs / IPs (optional)</label><input id="keyCidrs" maxlength="1000" placeholder="e.g. 127.0.0.1/32, 10.0.0.0/8"></div><div class="field"><label for="keyExpiry">Expiration</label><select id="keyExpiry"><option value="">Never expires</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></div><div id="keyFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="keyDialog">Cancel</button><button class="btn btn-primary" type="submit">Generate key</button></div></form></dialog>
 
-  <dialog id="keyTestDialog" class="modal"><form id="keyTestForm" class="modal-inner"><div class="modal-head"><div><h2>Test an MCP API key</h2><p>Check whether MCP currently accepts this key. It is checked without being saved.</p></div><button type="button" class="close" data-close="keyTestDialog">×</button></div><div class="field"><label for="keyToTest">API key</label><textarea id="keyToTest" rows="3" autocomplete="off" spellcheck="false" required placeholder="Paste a key beginning with timetable_live_"></textarea></div><div id="keyTestResult" class="notice hidden" role="status" aria-live="polite"></div><div id="keyTestError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="keyTestDialog">Close</button><button id="keyTestSubmit" class="btn btn-primary" type="submit">Check key</button></div></form></dialog>
+  <dialog id="editKeyDialog" class="modal"><form id="editKeyForm" class="modal-inner"><div class="modal-head"><div><h2>Edit MCP API key</h2><p>Changes invalidate auth caches immediately across workers.</p></div><button type="button" class="close" data-close="editKeyDialog">×</button></div><input id="editKeyId" type="hidden"><div class="field"><label for="editKeyName">Key label</label><input id="editKeyName" maxlength="100" required></div><div class="field"><label for="editKeyScope">Scope</label><select id="editKeyScope"><option value="approve">approve</option><option value="extract">extract</option><option value="read">read</option></select></div><div class="field"><label for="editKeyRate">Rate limit / min (blank = server default)</label><input id="editKeyRate" type="number" min="1" max="10000" placeholder="Server default"></div><div class="field"><label for="editKeyCidrs">Allowed CIDRs / IPs (blank = allow any IP)</label><input id="editKeyCidrs" maxlength="1000" placeholder="e.g. 127.0.0.1/32, 10.0.0.0/8"></div><div id="editKeyFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="editKeyDialog">Cancel</button><button class="btn btn-primary" type="submit">Save key policy</button></div></form></dialog>
 
-  <dialog id="passwordDialog" class="modal"><form id="passwordForm" class="modal-inner"><div class="modal-head"><div><h2>Change admin password</h2><p>Use at least 12 characters. All other admin sessions will be signed out.</p></div><button type="button" class="close" data-close="passwordDialog">×</button></div><div class="field"><label for="currentPassword">Current password</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="field"><label for="newPassword">New password</label><input id="newPassword" type="password" minlength="12" autocomplete="new-password" required></div><div id="passwordFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="passwordDialog">Cancel</button><button class="btn btn-primary" type="submit">Change password</button></div></form></dialog>
+  <dialog id="rotateKeyDialog" class="modal"><form id="rotateKeyForm" class="modal-inner"><div class="modal-head"><div><h2>Rotate MCP API key</h2><p>Issues a replacement secret keeping scope, rate limits, and CIDRs.</p></div><button type="button" class="close" data-close="rotateKeyDialog">×</button></div><input id="rotateKeyId" type="hidden"><div class="field"><label for="rotateKeyName">New key label (optional)</label><input id="rotateKeyName" maxlength="100" placeholder="Keep existing label"></div><div class="field"><label for="rotateGraceMinutes">Old key grace window</label><select id="rotateGraceMinutes"><option value="0" selected>Revoke immediately (0 minutes)</option><option value="15">15 minutes grace</option><option value="60">1 hour grace</option><option value="1440">24 hours grace</option></select></div><div id="rotateKeyFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="rotateKeyDialog">Cancel</button><button class="btn btn-primary" type="submit">Rotate key</button></div></form></dialog>
+
+  <dialog id="secretDialog" class="modal"><div class="modal-inner"><div class="modal-head"><div><h2>Your new API key</h2><p class="success">Copy it now. The secret cannot be viewed again after you close this dialog.</p></div><button type="button" class="close" data-close="secretDialog">×</button></div><div class="secret-box"><textarea id="createdSecret" readonly aria-label="New API key"></textarea></div><div class="notice">Add this key to your MCP client's HTTP headers as <code>Authorization: Bearer &lt;key&gt;</code>.</div><div class="modal-actions"><button id="copyKeyButton" type="button" class="btn btn-soft">Copy key</button><button type="button" class="btn btn-dark" data-close="secretDialog">Done</button></div></div></dialog>
+
+  <dialog id="keyTestDialog" class="modal"><form id="keyTestForm" class="modal-inner"><div class="modal-head"><div><h2>Test an MCP API key</h2><p>Check whether MCP currently accepts this key. It is checked without being saved.</p></div><button type="button" class="close" data-close="keyTestDialog">×</button></div><div class="field"><label for="keyToTest">API key</label><textarea id="keyToTest" rows="3" autocomplete="off" spellcheck="false" required placeholder="Paste a key beginning with timetable_live_"></textarea></div><div id="keyTestResult" class="notice hidden" role="status" aria-live="polite"></div><div id="keyTestError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="keyTestDialog">Close</button><button id="keyTestSubmit" class="btn btn-dark" type="submit">Check key</button></div></form></dialog>
+
+  <dialog id="passwordDialog" class="modal"><form id="passwordForm" class="modal-inner"><div class="modal-head"><div><h2>Change admin password</h2><p>Use at least 12 characters. All other admin sessions will be signed out.</p></div><button type="button" class="close" data-close="passwordDialog">×</button></div><div class="field"><label for="currentPassword">Current password</label><input id="currentPassword" type="password" autocomplete="current-password" required></div><div class="field"><label for="newPassword">New password</label><input id="newPassword" type="password" minlength="12" autocomplete="new-password" required></div><div id="passwordFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="passwordDialog">Cancel</button><button class="btn btn-dark" type="submit">Change password</button></div></form></dialog>
+
+  <dialog id="adminUserDialog" class="modal"><form id="adminUserForm" class="modal-inner"><div class="modal-head"><div><h2>Add administrator</h2><p>Create a new operator login for this control plane.</p></div><button type="button" class="close" data-close="adminUserDialog">×</button></div><div class="field"><label for="adminEmail">Email</label><input id="adminEmail" type="email" maxlength="254" required placeholder="ops@example.com"></div><div class="field"><label for="adminDisplayName">Display name</label><input id="adminDisplayName" maxlength="100" required placeholder="Operations Lead"></div><div class="field"><label for="adminRole">Role</label><select id="adminRole"><option value="admin" selected>admin</option><option value="superadmin">superadmin</option></select></div><div class="field"><label for="adminPassword">Initial password (12+ characters)</label><input id="adminPassword" type="password" minlength="12" autocomplete="new-password" required></div><div id="adminUserFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="adminUserDialog">Cancel</button><button class="btn btn-primary" type="submit">Create admin</button></div></form></dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script>
     (() => {
-      const state = { token: sessionStorage.getItem("ta_admin_session") || "", users: [], keys: [], activities: [], activityPageSize: 250, activityHasMore: false, metrics: null };
+      const PAGE_SIZE = 50;
+      const state = {
+        token: sessionStorage.getItem("ta_admin_session") || "",
+        currentView: "overview",
+        me: null,
+        metrics: null,
+        users: [], usersTotal: 0, usersOffset: 0,
+        keys: [], keysTotal: 0, keysOffset: 0,
+        activities: [], activityTotal: 0, activityOffset: 0,
+        sessions: [], lockouts: [], admins: [], systemStatus: null,
+      };
       const byId = id => document.getElementById(id);
       const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
       const dateText = value => value ? new Date(String(value).replace(" ", "T") + (String(value).includes("Z") || /[+-]\d\d:\d\d$/.test(value) ? "" : "Z")).toLocaleString() : "Never";
-      const showToast = text => { const el=byId("toast"); el.textContent=text; el.classList.add("show"); setTimeout(()=>el.classList.remove("show"),2600); };
-      async function api(path, options={}) {
+      const showToast = text => { const el = byId("toast"); el.textContent = text; el.classList.add("show"); setTimeout(() => el.classList.remove("show"), 2600); };
+      const debounce = (fn, ms = 250) => { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); }; };
+
+      async function api(path, options = {}) {
         const headers = new Headers(options.headers || {});
         if (state.token) headers.set("Authorization", `Bearer ${state.token}`);
-        if (options.body && !headers.has("Content-Type")) headers.set("Content-Type","application/json");
-        const response = await fetch(path,{...options,headers});
-        const type=response.headers.get("content-type")||"";
-        const body=type.includes("application/json")?await response.json():await response.text();
-        if(response.status===401 && state.token){ signOut(false); }
-        if(!response.ok) throw new Error(body?.detail || `Request failed (${response.status})`);
+        if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+        const response = await fetch(path, { ...options, headers });
+        const type = response.headers.get("content-type") || "";
+        const body = type.includes("application/json") ? await response.json() : await response.text();
+        if (response.status === 401 && state.token) { signOut(false); }
+        if (!response.ok) throw new Error(body?.detail || `Request failed (${response.status})`);
         return body;
       }
+
+      function updatePager(infoId, prevId, nextId, offset, count, total) {
+        const start = total ? offset + 1 : 0;
+        const end = Math.min(offset + count, total);
+        byId(infoId).textContent = total ? `Showing ${start}–${end} of ${total}` : "0 total";
+        byId(prevId).disabled = offset <= 0;
+        byId(nextId).disabled = offset + count >= total;
+      }
+
       function showSetupNotice(configured) {
-        const notice=byId("setupNotice");
-        if(configured) { notice.classList.add("hidden"); return; }
-        notice.innerHTML="No admin account is configured yet. Set <code>ADMIN_BOOTSTRAP_EMAIL</code> and a unique <code>ADMIN_BOOTSTRAP_PASSWORD</code> (12+ characters) in the admin service environment (<code>mcp-server/.env</code> for a direct local run or the project-root <code>.env</code> for Docker), then restart the admin service.";
+        const notice = byId("setupNotice");
+        if (configured) { notice.classList.add("hidden"); return; }
+        notice.innerHTML = "No admin account is configured yet. Set <code>ADMIN_BOOTSTRAP_EMAIL</code> and a unique <code>ADMIN_BOOTSTRAP_PASSWORD</code> (12+ characters) in the admin service environment, then restart the admin service.";
         notice.classList.remove("hidden");
       }
+
       function showApp() { byId("loginView").classList.add("hidden"); byId("appView").classList.remove("hidden"); }
-      function showLogin(message="") { byId("appView").classList.add("hidden"); byId("loginView").classList.remove("hidden"); if(message) byId("loginError").textContent=message; }
-      async function initialize(){
-        try { const status=await api("/admin/bootstrap-status"); showSetupNotice(status.admin_configured); if(state.token){ await loadAll(); showApp(); } }
-        catch(error){ showLogin(error.message); }
+      function showLogin(message = "") { byId("appView").classList.add("hidden"); byId("loginView").classList.remove("hidden"); if (message) byId("loginError").textContent = message; }
+
+      async function initialize() {
+        try {
+          const status = await api("/admin/bootstrap-status");
+          showSetupNotice(status.admin_configured);
+          if (state.token) { await loadAll(); showApp(); }
+        } catch (error) { showLogin(error.message); }
       }
-      async function signOut(callServer=true){
-        if(callServer && state.token){ try{await api("/admin/logout",{method:"POST"});}catch{} }
-        state.token=""; sessionStorage.removeItem("ta_admin_session"); showLogin();
+
+      async function signOut(callServer = true) {
+        if (callServer && state.token) { try { await api("/admin/logout", { method: "POST" }); } catch {} }
+        state.token = ""; sessionStorage.removeItem("ta_admin_session"); showLogin();
       }
-      async function loadAll(){
-        const [me,metrics,users,keys,activity]=await Promise.all([
-          api("/admin/me"),api("/admin/metrics"),api("/admin/users"),api("/admin/keys"),api(`/admin/usage?limit=${state.activityPageSize}&offset=0`)
+
+      async function loadUsers(resetPage = false) {
+        if (resetPage) state.usersOffset = 0;
+        const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(state.usersOffset), q: byId("userFilter").value.trim() });
+        const st = byId("userStatusFilter").value; if (st) params.set("status", st);
+        const res = await api(`/admin/users?${params}`);
+        state.users = res.users; state.usersTotal = res.total;
+        renderUsers();
+      }
+
+      async function loadKeys(resetPage = false) {
+        if (resetPage) state.keysOffset = 0;
+        const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(state.keysOffset), q: byId("keyFilter").value.trim() });
+        const st = byId("keyStatusFilter").value; if (st) params.set("status", st);
+        const sc = byId("keyScopeFilter").value; if (sc) params.set("scope", sc);
+        const res = await api(`/admin/keys?${params}`);
+        state.keys = res.keys; state.keysTotal = res.total;
+        renderKeys();
+      }
+
+      async function loadUsage(resetPage = false) {
+        if (resetPage) state.activityOffset = 0;
+        const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(state.activityOffset), q: byId("activityFilter").value.trim() });
+        const kind = byId("activityKindFilter").value; if (kind) params.set("kind", kind);
+        const resVal = byId("activityResultFilter").value; if (resVal !== "") params.set("success", resVal);
+        const res = await api(`/admin/usage?${params}`);
+        state.activities = res.activities; state.activityTotal = res.total;
+        renderActivity(); renderRecent();
+      }
+
+      async function loadSecurity() {
+        const [sessions, lockouts, admins, sys] = await Promise.all([
+          api("/admin/sessions"), api("/admin/security/lockouts"), api("/admin/admins"), api("/admin/system-status")
         ]);
-        state.metrics=metrics; state.users=users.users; state.keys=keys.keys; state.activities=activity.activities;
-        state.activityHasMore=activity.activities.length===state.activityPageSize;
-        byId("adminIdentity").textContent=me.display_name || me.email;
-        renderMetrics(); renderUsers(); renderKeys(); renderActivity(); renderRecent();
+        state.sessions = sessions.sessions; state.lockouts = lockouts.lockouts; state.admins = admins.admins; state.systemStatus = sys;
+        renderSecurity();
       }
-      function renderMetrics(){
-        const m=state.metrics||{};
-        byId("metricUsers").textContent=m.active_users??0; byId("metricKeys").textContent=m.active_keys??0;
-        byId("metricCalls").textContent=m.tool_calls_24h??0; byId("metricFailures").textContent=m.failed_calls_24h??0;
-        const chart=byId("usageChart"),hours=m.hourly_usage||[];
-        const bucket=new Map(hours.map(x=>[String(x.hour).replace(" ","T"),{calls:x.calls,failed:x.failed||0}]));
-        const now=new Date(); now.setMinutes(0,0,0);
-        const slots=[]; for(let i=23;i>=0;i--){const d=new Date(now.getTime()-i*3600000);const key=d.toISOString().slice(0,13)+":00"; slots.push({label:d.toLocaleTimeString([],{hour:"numeric"}),...(bucket.get(key)||{calls:0,failed:0})});}
-        const max=Math.max(1,...slots.map(x=>x.calls));
-        chart.innerHTML=slots.map((x,i)=>{const ok=Math.max(0,x.calls-x.failed),h=Math.max(2,ok/max*100),fh=x.failed/max*100;return `<div class="bar-col" title="${escapeHtml(x.label)} · ${x.calls} calls"><div style="width:100%;display:flex;flex-direction:column;justify-content:flex-end;height:100%"><div class="bar failed" style="height:${fh}%;${fh?"":"display:none"}"></div><div class="bar" style="height:${h}%"></div></div>${i%4===0?`<span>${escapeHtml(x.label)}</span>`:""}</div>`}).join("");
-        const tops=m.top_keys||[], topMax=Math.max(1,...tops.map(x=>x.calls_24h));
-        byId("topKeys").innerHTML=tops.length?tops.map(k=>`<div class="top-key"><span class="primary-cell">${escapeHtml(k.name)}</span><strong>${k.calls_24h}</strong><small>${escapeHtml(k.user_name)} · ${escapeHtml(k.key_prefix)}</small><small style="text-align:right">${k.usage_count} total</small><div class="key-meter"><i style="width:${Math.max(3,k.calls_24h/topMax*100)}%"></i></div></div>`).join(""):`<div class="empty">No tool usage yet.</div>`;
+
+      async function loadAll() {
+        const [me, metrics] = await Promise.all([api("/admin/me"), api("/admin/metrics")]);
+        state.me = me; state.metrics = metrics;
+        const label = me.display_name || me.email;
+        byId("adminIdentity").textContent = `${label}`;
+        byId("adminAvatar").textContent = label.slice(0, 2).toUpperCase();
+        renderMetrics();
+        await Promise.all([loadUsers(), loadKeys(), loadUsage(), loadSecurity()]);
       }
-      function renderUsers(){
-        const q=byId("userFilter").value.toLowerCase(); const rows=state.users.filter(u=>`${u.name} ${u.email}`.toLowerCase().includes(q));
-        byId("userRows").innerHTML=rows.map(u=>`<tr><td><div class="primary-cell">${escapeHtml(u.name)}</div><div class="secondary-cell">${escapeHtml(u.email)}${u.notes?` · ${escapeHtml(u.notes)}`:""}</div></td><td><span class="badge ${u.is_active?"":"suspended"}">${u.is_active?"Active":"Suspended"}</span></td><td>${u.active_key_count}</td><td>${u.total_calls}</td><td>${escapeHtml(dateText(u.created_at))}</td><td><button class="btn btn-sm ${u.is_active?"btn-danger":"btn-soft"}" data-toggle-user="${escapeHtml(u.id)}" data-active="${u.is_active}">${u.is_active?"Suspend":"Activate"}</button></td></tr>`).join("");
-        byId("userEmpty").classList.toggle("hidden",rows.length>0);
+
+      function renderMetrics() {
+        const m = state.metrics || {};
+        const calls = m.tool_calls_24h ?? 0;
+        const fails = m.failed_calls_24h ?? 0;
+        const okCount = Math.max(0, calls - fails);
+        const okPct = calls ? Math.round((okCount / calls) * 100) : 100;
+
+        byId("metricUsers").textContent = m.active_users ?? 0;
+        byId("metricUsersFoot").textContent = `${m.total_users ?? 0} total`;
+        byId("metricKeys").textContent = m.active_keys ?? 0;
+        byId("metricKeysFoot").textContent = `${m.expiring_soon_keys ?? 0} exp soon`;
+        byId("metricCalls").textContent = calls;
+        byId("metricCallsFoot").textContent = `${m.avg_duration_ms_24h ?? 0} ms avg`;
+        byId("metricFailures").textContent = fails;
+        byId("metricSecurityFoot").textContent = `${m.locked_attempts ?? 0} lockouts`;
+
+        byId("nodusAuthCount").textContent = okCount.toLocaleString();
+        byId("nodusSuccessRate").textContent = `${okPct}% ok`;
+        byId("nodusSessions").textContent = m.active_sessions ?? 0;
+        byId("nodusAlerts").textContent = fails;
+        byId("nodusLockBadge").textContent = `${m.locked_attempts ?? 0} locked`;
+        byId("nodusHeroCalls").textContent = calls.toLocaleString();
+
+        const chart = byId("usageChart"), hours = m.hourly_usage || [];
+        const bucket = new Map(hours.map(x => [String(x.hour).replace(" ", "T"), { calls: x.calls, failed: x.failed || 0 }]));
+        const now = new Date(); now.setMinutes(0, 0, 0);
+        const slots = [];
+        for (let i = 23; i >= 0; i--) {
+          const d = new Date(now.getTime() - i * 3600000);
+          const key = d.toISOString().slice(0, 13) + ":00";
+          slots.push({ label: d.toLocaleTimeString([], { hour: "numeric" }), ...(bucket.get(key) || { calls: 0, failed: 0 }) });
+        }
+        const max = Math.max(1, ...slots.map(x => x.calls));
+        let peakIdx = 0;
+        slots.forEach((s, idx) => { if (s.calls > slots[peakIdx].calls) peakIdx = idx; });
+
+        const barsHtml = slots.map((x, i) => {
+          const h = x.calls ? Math.max(8, (x.calls / max) * 100) : 4;
+          const cls = `${i === peakIdx && x.calls > 0 ? "peak" : ""} ${x.failed > 0 ? "has-fail" : ""}`.trim();
+          return `<div class="bar-col ${cls}" title="${escapeHtml(x.label)} · ${x.calls} calls (${x.failed} failed)"><div class="bar-hatched" style="height:${h}%"></div>${i % 4 === 0 ? `<span>${escapeHtml(x.label)}</span>` : ""}</div>`;
+        }).join("");
+
+        // Smooth violet spline curve across normalized points (Nodus + Boston overlay).
+        const pts = slots.map((s, idx) => {
+          const x = ((idx + 0.5) / slots.length) * 1000;
+          const y = 160 - (s.calls / max) * 135;
+          return [x, y, s];
+        });
+        let pathD = "";
+        pts.forEach(([x, y], i) => {
+          if (i === 0) { pathD = `M ${x.toFixed(1)} ${y.toFixed(1)}`; return; }
+          const [px, py] = pts[i - 1];
+          const cx = ((px + x) / 2).toFixed(1);
+          pathD += ` C ${cx} ${py.toFixed(1)}, ${cx} ${y.toFixed(1)}, ${x.toFixed(1)} ${y.toFixed(1)}`;
+        });
+        const failMarkers = pts.filter(([_x, _y, s]) => s.failed > 0).map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="#7c3aed" stroke="#fff" stroke-width="2"/>`).join("");
+        const peakDot = slots[peakIdx].calls > 0 ? `<circle cx="${pts[peakIdx][0].toFixed(1)}" cy="${pts[peakIdx][1].toFixed(1)}" r="5" fill="#111318" stroke="#fff" stroke-width="2"/>` : "";
+        const svgOverlay = `<svg class="chart-svg-overlay" viewBox="0 0 1000 170" preserveAspectRatio="none"><path d="${pathD}" fill="none" stroke="#7c3aed" stroke-width="2.2" opacity=".82"/>${failMarkers}${peakDot}</svg>`;
+        chart.innerHTML = svgOverlay + barsHtml;
+
+        const tops = m.top_keys || [], topMax = Math.max(1, ...tops.map(x => x.calls_24h));
+        byId("topKeys").innerHTML = tops.length ? tops.map(k => `<div class="top-key"><span class="primary-cell">${escapeHtml(k.name)}</span><strong>${k.calls_24h}</strong><small>${escapeHtml(k.user_name)} · ${escapeHtml(k.key_prefix)}</small><small style="text-align:right">${k.usage_count} total</small><div class="key-meter"><i style="width:${Math.max(4, k.calls_24h / topMax * 100)}%"></i></div></div>`).join("") : `<div class="empty">No active key usage yet.</div>`;
+
+        const tools = m.top_tools || [], toolMax = Math.max(1, ...tools.map(x => x.calls_24h));
+        byId("topTools").innerHTML = tools.length ? tools.map(t => `<div class="top-key"><span class="primary-cell mono">${escapeHtml(t.tool_name)}</span><strong>${t.calls_24h}</strong><small>Avg ${t.avg_ms} ms</small><small style="text-align:right">${t.failed_24h} failed</small><div class="key-meter"><i style="width:${Math.max(4, t.calls_24h / toolMax * 100)}%"></i></div></div>`).join("") : `<div class="empty">No tool calls in last 24h.</div>`;
       }
-      function keyStatus(k){if(k.status==="revoked")return ["Revoked","revoked"];if(k.expires_at && new Date(k.expires_at)<=new Date())return ["Expired","expiring"];return ["Active",""];}
-      function renderKeys(){
-        const q=byId("keyFilter").value.toLowerCase(),status=byId("keyStatusFilter").value;
-        const rows=state.keys.filter(k=>`${k.name} ${k.user_name} ${k.user_email} ${k.key_prefix}`.toLowerCase().includes(q)&&(!status||k.status===status));
-        byId("keyRows").innerHTML=rows.map(k=>{const [label,cls]=keyStatus(k);const sc=k.scope||"approve";return `<tr><td><div class="primary-cell">${escapeHtml(k.name)}</div><div class="secondary-cell mono">${escapeHtml(k.key_prefix)}••••••</div></td><td><div>${escapeHtml(k.user_name)}</div><div class="secondary-cell">${escapeHtml(k.user_email)}</div></td><td><span class="badge">${escapeHtml(sc)}</span></td><td><span class="badge ${cls}">${label}</span></td><td>${k.usage_count}</td><td>${escapeHtml(dateText(k.last_used_at))}</td><td>${escapeHtml(dateText(k.expires_at))}</td><td>${k.status==="active"?`<button class="btn btn-danger btn-sm" data-revoke-key="${escapeHtml(k.id)}">Revoke</button>`:""}</td></tr>`}).join("");
-        byId("keyEmpty").classList.toggle("hidden",rows.length>0);
+
+      function renderUsers() {
+        byId("usersSummary").textContent = `${state.usersTotal} account(s) matching filters`;
+        byId("userRows").innerHTML = state.users.map(u => `<tr><td><div class="primary-cell">${escapeHtml(u.name)}</div><div class="secondary-cell">${escapeHtml(u.email)}${u.notes ? ` · ${escapeHtml(u.notes)}` : ""}</div></td><td><span class="badge ${u.is_active ? "" : "suspended"}">${u.is_active ? "Active" : "Suspended"}</span></td><td>${u.active_key_count}</td><td>${u.total_calls}</td><td>${escapeHtml(dateText(u.created_at))}</td><td><div class="row-actions"><button class="btn btn-soft btn-sm" data-edit-user="${escapeHtml(u.id)}">Edit</button><button class="btn btn-sm ${u.is_active ? "btn-danger" : "btn-soft"}" data-toggle-user="${escapeHtml(u.id)}" data-active="${u.is_active}">${u.is_active ? "Suspend" : "Activate"}</button></div></td></tr>`).join("");
+        byId("userEmpty").classList.toggle("hidden", state.users.length > 0);
+        updatePager("usersPageInfo", "usersPrevBtn", "usersNextBtn", state.usersOffset, state.users.length, state.usersTotal);
       }
-      function resultBadge(row){return row.success?`<span class="badge">Success</span>`:`<span class="badge failed">Failed</span>`}
-      function activityRow(row,compact=false){return `<tr><td>${escapeHtml(dateText(row.created_at))}</td><td><span class="badge ${row.event_kind==="Admin action"?"expiring":""}">${escapeHtml(row.event_kind)}</span></td><td><div>${escapeHtml(row.actor||"Unknown")}</div>${row.event_kind==="MCP tool"?`<div class="secondary-cell mono">${escapeHtml(row.key_prefix||"")}</div>`:""}</td>${compact?"":`<td class="mono">${escapeHtml(row.key_prefix||"—")}</td>`}<td class="primary-cell">${escapeHtml(row.action)}</td><td>${resultBadge(row)}</td>${compact?"":`<td>${row.duration_ms} ms</td>`}</tr>`}
-      function renderActivity(){
-        const q=byId("activityFilter").value.toLowerCase(); const rows=state.activities.filter(r=>`${r.actor} ${r.key_prefix} ${r.action} ${r.event_kind}`.toLowerCase().includes(q));
-        byId("activityRows").innerHTML=rows.map(r=>activityRow(r)).join(""); byId("activityEmpty").classList.toggle("hidden",rows.length>0);
-        const count=q?`${rows.length} matching of ${state.activities.length} loaded`:`${state.activities.length} loaded`;
-        byId("activityCount").textContent=`${count} event${state.activities.length===1?"":"s"}${state.activityHasMore?" · more available":" · all events loaded"}`;
-        byId("loadOlderActivity").classList.toggle("hidden",!state.activityHasMore);
+
+      function keyStatus(k) { if (k.status === "revoked") return ["Revoked", "revoked"]; if (k.expires_at && new Date(k.expires_at) <= new Date()) return ["Expired", "expiring"]; return ["Active", ""]; }
+      function renderKeys() {
+        byId("keysSummary").textContent = `${state.keysTotal} key(s) matching filters`;
+        byId("keyRows").innerHTML = state.keys.map(k => {
+          const [label, cls] = keyStatus(k);
+          const rateText = k.rate_limit_per_min ? `${k.rate_limit_per_min}/min` : "Default";
+          const cidrText = k.allowed_cidrs ? escapeHtml(k.allowed_cidrs) : "Any IP";
+          const actions = k.status === "active"
+            ? `<div class="row-actions"><button class="btn btn-soft btn-sm" data-edit-key="${escapeHtml(k.id)}">Edit</button><button class="btn btn-soft btn-sm" data-rotate-key="${escapeHtml(k.id)}">Rotate</button><button class="btn btn-danger btn-sm" data-revoke-key="${escapeHtml(k.id)}">Revoke</button></div>`
+            : "";
+          return `<tr><td><div class="primary-cell">${escapeHtml(k.name)}</div><div class="secondary-cell mono">${escapeHtml(k.key_prefix)}••••••</div></td><td><div>${escapeHtml(k.user_name)}</div><div class="secondary-cell">${escapeHtml(k.user_email)}</div></td><td><span class="badge scope-pill">${escapeHtml(k.scope || "approve")}</span></td><td><div>${escapeHtml(rateText)}</div><div class="secondary-cell mono">${cidrText}</div></td><td><span class="badge ${cls}">${label}</span></td><td>${k.usage_count}</td><td>${escapeHtml(dateText(k.last_used_at))}</td><td>${escapeHtml(dateText(k.expires_at))}</td><td>${actions}</td></tr>`;
+        }).join("");
+        byId("keyEmpty").classList.toggle("hidden", state.keys.length > 0);
+        updatePager("keysPageInfo", "keysPrevBtn", "keysNextBtn", state.keysOffset, state.keys.length, state.keysTotal);
       }
-      async function loadOlderActivity(){
-        const button=byId("loadOlderActivity"); button.disabled=true;
-        try{
-          const page=await api(`/admin/usage?limit=${state.activityPageSize}&offset=${state.activities.length}`);
-          state.activities.push(...page.activities); state.activityHasMore=page.activities.length===state.activityPageSize; renderActivity(); renderRecent();
-        }catch(error){showToast(error.message);}finally{button.disabled=false;}
+
+      function resultBadge(row) { return row.success ? `<span class="badge">Success</span>` : `<span class="badge failed">Failed</span>`; }
+      function activityRow(row, compact = false) { return `<tr><td>${escapeHtml(dateText(row.created_at))}</td><td><span class="badge ${row.event_kind === "Admin action" ? "expiring" : ""}">${escapeHtml(row.event_kind)}</span></td><td><div>${escapeHtml(row.actor || "Unknown")}</div>${row.event_kind === "MCP tool" ? `<div class="secondary-cell mono">${escapeHtml(row.key_prefix || "")}</div>` : ""}</td>${compact ? "" : `<td class="mono">${escapeHtml(row.key_prefix || "—")}</td>`}<td class="primary-cell">${escapeHtml(row.action)}</td><td>${resultBadge(row)}</td>${compact ? "" : `<td>${row.duration_ms} ms</td>`}</tr>`; }
+      function renderActivity() {
+        byId("activityRows").innerHTML = state.activities.map(r => activityRow(r)).join("");
+        byId("activityEmpty").classList.toggle("hidden", state.activities.length > 0);
+        byId("activityCount").textContent = `${state.activityTotal} total matching events`;
+        updatePager("activityPageInfo", "activityPrevBtn", "activityNextBtn", state.activityOffset, state.activities.length, state.activityTotal);
       }
-      function renderRecent(){const rows=state.activities.slice(0,6);byId("recentRows").innerHTML=rows.map(r=>activityRow(r,true)).join("");byId("recentEmpty").classList.toggle("hidden",rows.length>0);}
-      function openDialog(id){byId(id).showModal()}; function closeDialog(id){byId(id).close()};
-      function switchView(name){document.querySelectorAll(".nav-btn").forEach(b=>b.classList.toggle("active",b.dataset.view===name));document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===`view-${name}`));byId("sectionTitle").textContent={overview:"Overview",users:"API users",keys:"API keys",activity:"Activity"}[name]||"Overview";}
-      document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",()=>switchView(button.dataset.view)));
-      document.querySelectorAll("[data-refresh]").forEach(button=>button.addEventListener("click",()=>loadAll().then(()=>showToast("Dashboard refreshed")).catch(e=>showToast(e.message))));
-      document.querySelectorAll("[data-close]").forEach(button=>button.addEventListener("click",()=>closeDialog(button.dataset.close)));
-      byId("loginForm").addEventListener("submit",async e=>{e.preventDefault();byId("loginError").textContent="";try{const r=await api("/admin/login",{method:"POST",body:JSON.stringify({email:byId("loginEmail").value,password:byId("loginPassword").value})});state.token=r.access_token;sessionStorage.setItem("ta_admin_session",state.token);await loadAll();showApp();}catch(error){byId("loginError").textContent=error.message;}});
-      byId("logoutButton").addEventListener("click",()=>signOut(true));
-      byId("userFilter").addEventListener("input",renderUsers);byId("keyFilter").addEventListener("input",renderKeys);byId("keyStatusFilter").addEventListener("change",renderKeys);byId("activityFilter").addEventListener("input",renderActivity);
-      byId("loadOlderActivity").addEventListener("click",loadOlderActivity);
-      byId("addUserButton").addEventListener("click",()=>{byId("userFormError").textContent="";openDialog("userDialog")});
-      byId("userForm").addEventListener("submit",async e=>{e.preventDefault();byId("userFormError").textContent="";try{await api("/admin/users",{method:"POST",body:JSON.stringify({name:byId("userName").value,email:byId("userEmail").value,notes:byId("userNotes").value})});closeDialog("userDialog");e.target.reset();await loadAll();showToast("API user created");}catch(error){byId("userFormError").textContent=error.message;}});
-      byId("userRows").addEventListener("click",async e=>{const button=e.target.closest("[data-toggle-user]");if(!button)return;const active=button.dataset.active==="1";const action=active?"suspend":"activate";if(!confirm(`Are you sure you want to ${action} this API user?${active?" Their active keys will stop working immediately.":""}`))return;try{await api(`/admin/users/${encodeURIComponent(button.dataset.toggleUser)}`,{method:"PATCH",body:JSON.stringify({is_active:!active})});await loadAll();showToast(`API user ${active?"suspended":"activated"}`);}catch(error){showToast(error.message);}});
-      byId("addKeyButton").addEventListener("click",()=>{const active=state.users.filter(u=>u.is_active);if(!active.length){showToast("Create an active API user first");return;}byId("keyUser").innerHTML=active.map(u=>`<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)} · ${escapeHtml(u.email)}</option>`).join("");byId("keyFormError").textContent="";openDialog("keyDialog")});
-      byId("keyForm").addEventListener("submit",async e=>{e.preventDefault();byId("keyFormError").textContent="";const days=byId("keyExpiry").value;try{const key=await api("/admin/keys",{method:"POST",body:JSON.stringify({user_id:byId("keyUser").value,name:byId("keyName").value,scope:byId("keyScope").value,expires_in_days:days?Number(days):null})});closeDialog("keyDialog");e.target.reset();byId("createdSecret").value=key.api_key;openDialog("secretDialog");await loadAll();}catch(error){byId("keyFormError").textContent=error.message;}});
-      byId("testKeyButton").addEventListener("click",()=>{byId("keyToTest").value="";byId("keyTestError").textContent="";byId("keyTestResult").classList.add("hidden");openDialog("keyTestDialog")});
-      byId("keyTestForm").addEventListener("submit",async e=>{e.preventDefault();const button=byId("keyTestSubmit"),resultBox=byId("keyTestResult");button.disabled=true;byId("keyTestError").textContent="";resultBox.classList.add("hidden");try{const result=await api("/admin/keys/test",{method:"POST",body:JSON.stringify({api_key:byId("keyToTest").value.trim()})});resultBox.textContent=result.valid?`${result.message} Owner: ${result.user_name} (${result.user_email}). Key: ${result.key_name} · ${result.key_prefix}. Expires: ${dateText(result.expires_at)}.`:result.message;resultBox.style.background=result.valid?"#eaf5ef":"#fff0ef";resultBox.style.borderColor=result.valid?"#cce8dc":"#f2c3c0";resultBox.style.color=result.valid?"#287154":"var(--red)";resultBox.classList.remove("hidden");}catch(error){byId("keyTestError").textContent=error.message;}finally{button.disabled=false;}});
-      byId("keyTestDialog").addEventListener("close",()=>{byId("keyToTest").value="";byId("keyTestResult").classList.add("hidden");byId("keyTestError").textContent="";});
-      byId("keyRows").addEventListener("click",async e=>{const button=e.target.closest("[data-revoke-key]");if(!button)return;if(!confirm("Revoke this key now? MCP clients using it will lose access immediately."))return;try{await api(`/admin/keys/${encodeURIComponent(button.dataset.revokeKey)}/revoke`,{method:"POST"});await loadAll();showToast("API key revoked");}catch(error){showToast(error.message);}});
-      byId("copyKeyButton").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(byId("createdSecret").value);showToast("API key copied");}catch{byId("createdSecret").select();document.execCommand("copy");showToast("API key copied");}});
-      byId("secretDialog").addEventListener("close",()=>{byId("createdSecret").value="";});
-      byId("changePasswordButton").addEventListener("click",()=>{byId("passwordFormError").textContent="";openDialog("passwordDialog")});
-      byId("passwordForm").addEventListener("submit",async e=>{e.preventDefault();byId("passwordFormError").textContent="";try{const r=await api("/admin/password",{method:"POST",body:JSON.stringify({current_password:byId("currentPassword").value,new_password:byId("newPassword").value})});state.token=r.access_token;sessionStorage.setItem("ta_admin_session",state.token);closeDialog("passwordDialog");e.target.reset();showToast("Password changed; other sessions signed out");}catch(error){byId("passwordFormError").textContent=error.message;}});
+      function renderRecent() { const rows = state.activities.slice(0, 6); byId("recentRows").innerHTML = rows.map(r => activityRow(r, true)).join(""); byId("recentEmpty").classList.toggle("hidden", rows.length > 0); }
+
+      function renderSecurity() {
+        const s = state.systemStatus || { database: {}, security: {} };
+        const posture = [
+          ["SQLite journal mode", String(s.database.journal_mode || "-").toUpperCase()],
+          ["Applied migrations", s.database.migrations_applied ?? "-"],
+          ["API key peppering", s.security.pepper_enabled ? "Enabled (HMAC-SHA256)" : "Unpeppered SHA-256"],
+          ["Auth cache TTL", `${s.security.auth_cache_ttl_seconds ?? 0}s (auto-invalidated)`],
+          ["Password hash rounds", `${s.security.password_pbkdf2_rounds ?? 600000} PBKDF2-SHA256`],
+          ["Login lockout policy", `${s.security.admin_login_max_attempts} tries / ${s.security.admin_login_lockout_minutes} min`],
+          ["Proxy headers trusted", s.security.trust_proxy_headers ? "Yes (X-Forwarded-For)" : "No (Direct socket IP)"],
+          ["Schedule corpus", `${s.database.documents ?? 0} docs · ${s.database.timetables ?? 0} tables · ${s.database.schedule_slots ?? 0} slots`],
+        ];
+        byId("postureGrid").innerHTML = posture.map(([label, val]) => `<div class="posture-item"><small>${escapeHtml(label)}</small><strong>${escapeHtml(val)}</strong></div>`).join("");
+
+        byId("sessionRows").innerHTML = state.sessions.map(sess => `<tr><td>${sess.is_current ? `<span class="badge">Current session</span>` : `<span class="badge expiring">Other session</span>`}</td><td class="mono">${escapeHtml(sess.ip_address || "localhost")}</td><td class="secondary-cell">${escapeHtml((sess.user_agent || "-").slice(0, 60))}</td><td>${escapeHtml(dateText(sess.last_seen_at || sess.created_at))}</td><td>${escapeHtml(dateText(sess.expires_at))}</td></tr>`).join("");
+
+        byId("lockoutRows").innerHTML = state.lockouts.map(l => `<tr><td class="mono">${escapeHtml(l.attempt_key)}</td><td>${l.failures}</td><td>${escapeHtml(dateText(l.locked_until))}</td><td><button class="btn btn-soft btn-sm" data-unlock-key="${escapeHtml(l.attempt_key)}">Unlock</button></td></tr>`).join("");
+        byId("lockoutEmpty").classList.toggle("hidden", state.lockouts.length > 0);
+
+        byId("adminRows").innerHTML = state.admins.map(a => {
+          const isSelf = state.me && a.id === state.me.id;
+          return `<tr><td><div class="primary-cell">${escapeHtml(a.display_name || a.email)}</div><div class="secondary-cell">${escapeHtml(a.email)}</div></td><td><span class="badge scope-pill">${escapeHtml(a.role)}</span></td><td><span class="badge ${a.is_active ? "" : "suspended"}">${a.is_active ? "Active" : "Disabled"}</span></td><td>${a.active_sessions}</td><td>${escapeHtml(dateText(a.last_login_at))}</td><td>${isSelf ? `<span class="secondary-cell">Current account</span>` : `<button class="btn btn-sm ${a.is_active ? "btn-danger" : "btn-soft"}" data-toggle-admin="${a.id}" data-active="${a.is_active}">${a.is_active ? "Disable" : "Enable"}</button>`}</td></tr>`;
+        }).join("");
+      }
+
+      function openDialog(id) { byId(id).showModal(); }
+      function closeDialog(id) { byId(id).close(); }
+      function switchView(name) {
+        state.currentView = name;
+        document.querySelectorAll(".nav-btn, .top-pill").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+        document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
+        byId("sectionTitle").textContent = { overview: "Overview", users: "API Users", keys: "MCP API Keys", activity: "Auditlog Overview", security: "Security & Admins" }[name] || "Overview";
+      }
+
+      document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
+      document.querySelectorAll("[data-refresh]").forEach(button => button.addEventListener("click", () => loadAll().then(() => showToast("Dashboard refreshed")).catch(e => showToast(e.message))));
+      document.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => closeDialog(button.dataset.close)));
+
+      // Global top search bar routes cleanly to active view (or Activity if on Overview).
+      byId("globalSearch").addEventListener("input", debounce(() => {
+        const term = byId("globalSearch").value.trim();
+        if (state.currentView === "users") { byId("userFilter").value = term; loadUsers(true); }
+        else if (state.currentView === "keys") { byId("keyFilter").value = term; loadKeys(true); }
+        else { byId("activityFilter").value = term; if (term && state.currentView === "overview") switchView("activity"); loadUsage(true); }
+      }, 280));
+
+      byId("loginForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("loginError").textContent = "";
+        try {
+          const r = await api("/admin/login", { method: "POST", body: JSON.stringify({ email: byId("loginEmail").value, password: byId("loginPassword").value }) });
+          state.token = r.access_token; sessionStorage.setItem("ta_admin_session", state.token);
+          await loadAll(); showApp();
+        } catch (error) { byId("loginError").textContent = error.message; }
+      });
+      byId("logoutButton").addEventListener("click", () => signOut(true));
+      byId("logoutAllButton").addEventListener("click", async () => {
+        if (!confirm("Revoke every active admin session including this one?")) return;
+        try { await api("/admin/logout-all", { method: "POST" }); signOut(false); showToast("All sessions revoked"); } catch (error) { showToast(error.message); }
+      });
+
+      byId("userFilter").addEventListener("input", debounce(() => loadUsers(true)));
+      byId("userStatusFilter").addEventListener("change", () => loadUsers(true));
+      byId("usersPrevBtn").addEventListener("click", () => { state.usersOffset = Math.max(0, state.usersOffset - PAGE_SIZE); loadUsers(); });
+      byId("usersNextBtn").addEventListener("click", () => { state.usersOffset += PAGE_SIZE; loadUsers(); });
+
+      byId("keyFilter").addEventListener("input", debounce(() => loadKeys(true)));
+      byId("keyStatusFilter").addEventListener("change", () => loadKeys(true));
+      byId("keyScopeFilter").addEventListener("change", () => loadKeys(true));
+      byId("keysPrevBtn").addEventListener("click", () => { state.keysOffset = Math.max(0, state.keysOffset - PAGE_SIZE); loadKeys(); });
+      byId("keysNextBtn").addEventListener("click", () => { state.keysOffset += PAGE_SIZE; loadKeys(); });
+
+      byId("activityFilter").addEventListener("input", debounce(() => loadUsage(true)));
+      byId("activityKindFilter").addEventListener("change", () => loadUsage(true));
+      byId("activityResultFilter").addEventListener("change", () => loadUsage(true));
+      byId("activityPrevBtn").addEventListener("click", () => { state.activityOffset = Math.max(0, state.activityOffset - PAGE_SIZE); loadUsage(); });
+      byId("activityNextBtn").addEventListener("click", () => { state.activityOffset += PAGE_SIZE; loadUsage(); });
+
+      byId("exportCsvButton").addEventListener("click", async () => {
+        try {
+          const params = new URLSearchParams({ q: byId("activityFilter").value.trim() });
+          const kind = byId("activityKindFilter").value; if (kind) params.set("kind", kind);
+          const resVal = byId("activityResultFilter").value; if (resVal !== "") params.set("success", resVal);
+          const response = await fetch(`/admin/usage/export?${params}`, { headers: { Authorization: `Bearer ${state.token}` } });
+          if (!response.ok) throw new Error(`Export failed (${response.status})`);
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a"); a.href = url; a.download = "admin_activity_audit.csv"; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast("CSV audit exported");
+        } catch (error) { showToast(error.message); }
+      });
+
+      byId("addUserButton").addEventListener("click", () => { byId("userFormError").textContent = ""; openDialog("userDialog"); });
+      byId("userForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("userFormError").textContent = "";
+        try {
+          await api("/admin/users", { method: "POST", body: JSON.stringify({ name: byId("userName").value, email: byId("userEmail").value, notes: byId("userNotes").value }) });
+          closeDialog("userDialog"); e.target.reset(); await loadAll(); showToast("API user created");
+        } catch (error) { byId("userFormError").textContent = error.message; }
+      });
+
+      byId("userRows").addEventListener("click", async e => {
+        const editBtn = e.target.closest("[data-edit-user]");
+        if (editBtn) {
+          const u = state.users.find(item => item.id === editBtn.dataset.editUser);
+          if (!u) return;
+          byId("editUserId").value = u.id; byId("editUserName").value = u.name; byId("editUserNotes").value = u.notes || ""; byId("editUserFormError").textContent = "";
+          openDialog("editUserDialog"); return;
+        }
+        const button = e.target.closest("[data-toggle-user]");
+        if (!button) return;
+        const active = button.dataset.active === "1", action = active ? "suspend" : "activate";
+        if (!confirm(`Are you sure you want to ${action} this API user?${active ? " Their active keys will stop working immediately." : ""}`)) return;
+        try {
+          await api(`/admin/users/${encodeURIComponent(button.dataset.toggleUser)}`, { method: "PATCH", body: JSON.stringify({ is_active: !active }) });
+          await loadAll(); showToast(`API user ${active ? "suspended" : "activated"}`);
+        } catch (error) { showToast(error.message); }
+      });
+
+      byId("editUserForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("editUserFormError").textContent = "";
+        try {
+          await api(`/admin/users/${encodeURIComponent(byId("editUserId").value)}`, { method: "PATCH", body: JSON.stringify({ name: byId("editUserName").value, notes: byId("editUserNotes").value }) });
+          closeDialog("editUserDialog"); await loadAll(); showToast("API user updated");
+        } catch (error) { byId("editUserFormError").textContent = error.message; }
+      });
+
+      byId("addKeyButton").addEventListener("click", async () => {
+        const res = await api("/admin/users?status=active&limit=500");
+        if (!res.users.length) { showToast("Create an active API user first"); return; }
+        byId("keyUser").innerHTML = res.users.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)} · ${escapeHtml(u.email)}</option>`).join("");
+        byId("keyFormError").textContent = ""; openDialog("keyDialog");
+      });
+
+      byId("keyForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("keyFormError").textContent = "";
+        const days = byId("keyExpiry").value, rate = byId("keyRateLimit").value.trim(), cidrs = byId("keyCidrs").value.trim();
+        try {
+          const key = await api("/admin/keys", { method: "POST", body: JSON.stringify({ user_id: byId("keyUser").value, name: byId("keyName").value, scope: byId("keyScope").value, rate_limit_per_min: rate ? Number(rate) : null, allowed_cidrs: cidrs, expires_in_days: days ? Number(days) : null }) });
+          closeDialog("keyDialog"); e.target.reset(); byId("createdSecret").value = key.api_key; openDialog("secretDialog"); await loadAll();
+        } catch (error) { byId("keyFormError").textContent = error.message; }
+      });
+
+      byId("keyRows").addEventListener("click", async e => {
+        const editBtn = e.target.closest("[data-edit-key]");
+        if (editBtn) {
+          const k = state.keys.find(item => item.id === editBtn.dataset.editKey);
+          if (!k) return;
+          byId("editKeyId").value = k.id; byId("editKeyName").value = k.name; byId("editKeyScope").value = k.scope || "approve";
+          byId("editKeyRate").value = k.rate_limit_per_min ?? ""; byId("editKeyCidrs").value = k.allowed_cidrs || ""; byId("editKeyFormError").textContent = "";
+          openDialog("editKeyDialog"); return;
+        }
+        const rotateBtn = e.target.closest("[data-rotate-key]");
+        if (rotateBtn) {
+          byId("rotateKeyId").value = rotateBtn.dataset.rotateKey; byId("rotateKeyName").value = ""; byId("rotateGraceMinutes").value = "0"; byId("rotateKeyFormError").textContent = "";
+          openDialog("rotateKeyDialog"); return;
+        }
+        const button = e.target.closest("[data-revoke-key]");
+        if (!button) return;
+        if (!confirm("Revoke this key now? MCP clients using it will lose access immediately.")) return;
+        try { await api(`/admin/keys/${encodeURIComponent(button.dataset.revokeKey)}/revoke`, { method: "POST" }); await loadAll(); showToast("API key revoked"); } catch (error) { showToast(error.message); }
+      });
+
+      byId("editKeyForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("editKeyFormError").textContent = "";
+        const rawRate = byId("editKeyRate").value.trim();
+        try {
+          await api(`/admin/keys/${encodeURIComponent(byId("editKeyId").value)}`, {
+            method: "PATCH",
+            body: JSON.stringify({ name: byId("editKeyName").value, scope: byId("editKeyScope").value, rate_limit_per_min: rawRate ? Number(rawRate) : null, clear_rate_limit: !rawRate, allowed_cidrs: byId("editKeyCidrs").value.trim() }),
+          });
+          closeDialog("editKeyDialog"); await loadAll(); showToast("API key updated");
+        } catch (error) { byId("editKeyFormError").textContent = error.message; }
+      });
+
+      byId("rotateKeyForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("rotateKeyFormError").textContent = "";
+        const label = byId("rotateKeyName").value.trim(), grace = Number(byId("rotateGraceMinutes").value);
+        try {
+          const rotated = await api(`/admin/keys/${encodeURIComponent(byId("rotateKeyId").value)}/rotate`, {
+            method: "POST",
+            body: JSON.stringify({ name: label || null, grace_minutes: grace }),
+          });
+          closeDialog("rotateKeyDialog"); byId("createdSecret").value = rotated.api_key; openDialog("secretDialog"); await loadAll();
+          showToast(grace > 0 ? `Key rotated (${grace}m grace active)` : "Key rotated cleanly");
+        } catch (error) { byId("rotateKeyFormError").textContent = error.message; }
+      });
+
+      byId("lockoutRows").addEventListener("click", async e => {
+        const btn = e.target.closest("[data-unlock-key]");
+        if (!btn) return;
+        try { await api(`/admin/security/lockouts/${encodeURIComponent(btn.dataset.unlockKey)}`, { method: "DELETE" }); await loadAll(); showToast("Lockout cleared"); } catch (error) { showToast(error.message); }
+      });
+
+      byId("addAdminButton").addEventListener("click", () => { byId("adminUserFormError").textContent = ""; openDialog("adminUserDialog"); });
+      byId("adminUserForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("adminUserFormError").textContent = "";
+        try {
+          await api("/admin/admins", { method: "POST", body: JSON.stringify({ email: byId("adminEmail").value, display_name: byId("adminDisplayName").value, role: byId("adminRole").value, password: byId("adminPassword").value }) });
+          closeDialog("adminUserDialog"); e.target.reset(); await loadAll(); showToast("Admin account created");
+        } catch (error) { byId("adminUserFormError").textContent = error.message; }
+      });
+
+      byId("adminRows").addEventListener("click", async e => {
+        const btn = e.target.closest("[data-toggle-admin]");
+        if (!btn) return;
+        const active = btn.dataset.active === "1";
+        try { await api(`/admin/admins/${encodeURIComponent(btn.dataset.toggleAdmin)}`, { method: "PATCH", body: JSON.stringify({ is_active: !active }) }); await loadAll(); showToast(`Admin ${active ? "disabled" : "enabled"}`); } catch (error) { showToast(error.message); }
+      });
+
+      byId("testKeyButton").addEventListener("click", () => { byId("keyToTest").value = ""; byId("keyTestError").textContent = ""; byId("keyTestResult").classList.add("hidden"); openDialog("keyTestDialog"); });
+      byId("keyTestForm").addEventListener("submit", async e => {
+        e.preventDefault(); const button = byId("keyTestSubmit"), resultBox = byId("keyTestResult"); button.disabled = true; byId("keyTestError").textContent = ""; resultBox.classList.add("hidden");
+        try {
+          const result = await api("/admin/keys/test", { method: "POST", body: JSON.stringify({ api_key: byId("keyToTest").value.trim() }) });
+          resultBox.textContent = result.valid ? `${result.message} Owner: ${result.user_name} (${result.user_email}). Key: ${result.key_name} · ${result.key_prefix}. Expires: ${dateText(result.expires_at)}.` : result.message;
+          resultBox.style.background = result.valid ? "#ecfdf5" : "#fee2e2"; resultBox.style.borderColor = result.valid ? "#a7f3d0" : "#fecaca"; resultBox.style.color = result.valid ? "#15803d" : "var(--red)";
+          resultBox.classList.remove("hidden");
+        } catch (error) { byId("keyTestError").textContent = error.message; } finally { button.disabled = false; }
+      });
+      byId("keyTestDialog").addEventListener("close", () => { byId("keyToTest").value = ""; byId("keyTestResult").classList.add("hidden"); byId("keyTestError").textContent = ""; });
+      byId("copyKeyButton").addEventListener("click", async () => { try { await navigator.clipboard.writeText(byId("createdSecret").value); showToast("API key copied"); } catch { byId("createdSecret").select(); document.execCommand("copy"); showToast("API key copied"); } });
+      byId("secretDialog").addEventListener("close", () => { byId("createdSecret").value = ""; });
+      byId("changePasswordButton").addEventListener("click", () => { byId("passwordFormError").textContent = ""; openDialog("passwordDialog"); });
+      byId("passwordForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("passwordFormError").textContent = "";
+        try {
+          const r = await api("/admin/password", { method: "POST", body: JSON.stringify({ current_password: byId("currentPassword").value, new_password: byId("newPassword").value }) });
+          state.token = r.access_token; sessionStorage.setItem("ta_admin_session", state.token); closeDialog("passwordDialog"); e.target.reset(); showToast("Password changed; other sessions signed out");
+        } catch (error) { byId("passwordFormError").textContent = error.message; }
+      });
       initialize();
     })();
   </script>

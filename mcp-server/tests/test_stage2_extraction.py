@@ -9,7 +9,13 @@ import app.document_api as document_api
 import app.ollama_client as ollama_client
 from app.grid import GridCell
 from app.mcp_server import analyze_faculty_table, get_timetable, upload_image, verify_faculty_extraction
-from app.page_analysis import extract_page_metadata_hints, map_pdf_words_to_cells
+from app.page_analysis import (
+    extract_legend_from_page,
+    extract_page_metadata_hints,
+    format_ocr_lines,
+    map_pdf_words_to_cells,
+    merge_page_extractions,
+)
 from app.processing import extract_table_from_crop
 
 
@@ -150,3 +156,72 @@ def test_analyze_and_verify_full_page_preserves_subjects_relationships_and_autof
     snapshot = _run_coro(get_timetable(tt_id))
     assert snapshot["metadata"]["semester"] == "3"
     assert snapshot["page_extraction"]["prompt_version"] == "full-page-v2"
+
+
+def test_extract_legend_from_page_parses_ruled_faculty_and_batches():
+    img = np.full((700, 1200, 3), 255, dtype=np.uint8)
+    # Main top timetable grid (y=50..250).
+    for x in [60, 400, 800, 1140]:
+        cv2.line(img, (x, 50), (x, 250), (0, 0, 0), 2)
+    for y in [50, 150, 250]:
+        cv2.line(img, (60, y), (1140, y), (0, 0, 0), 2)
+    # Bottom faculty legend grid (y=300..620) with Sub Code | Subject | Faculty/Sign | A1 | A2.
+    xs = [60, 200, 480, 740, 940, 1140]
+    for x in xs:
+        cv2.line(img, (x, 300), (x, 620), (0, 0, 0), 2)
+    ys = [300, 360, 480, 620]
+    for y in ys:
+        cv2.line(img, (60, y), (1140, y), (0, 0, 0), 2)
+
+    words = [
+        {"text": "Sub", "bbox": [75, 315, 110, 340]},
+        {"text": "Code", "bbox": [115, 315, 170, 340]},
+        {"text": "Subject", "bbox": [220, 315, 320, 340]},
+        {"text": "Faculty/Sign", "bbox": [500, 315, 650, 340]},
+        {"text": "A1", "bbox": [780, 315, 820, 340]},
+        {"text": "A2", "bbox": [980, 315, 1020, 340]},
+        # Row 1 left + right batch subject banner (across A1..A2).
+        {"text": "1BCS303", "bbox": [75, 390, 175, 415]},
+        {"text": "Digital", "bbox": [220, 390, 290, 415]},
+        {"text": "Design", "bbox": [298, 390, 370, 415]},
+        {"text": "Prof.", "bbox": [500, 385, 550, 410]},
+        {"text": "Abdul", "bbox": [556, 385, 620, 410]},
+        {"text": "Ashiq", "bbox": [626, 385, 685, 410]},
+        {"text": "O", "bbox": [690, 385, 710, 410]},
+        {"text": "K", "bbox": [500, 420, 520, 445]},
+        {"text": "1BCSL306", "bbox": [770, 395, 890, 420]},
+        {"text": "Data", "bbox": [910, 395, 960, 420]},
+        {"text": "Lab", "bbox": [970, 395, 1020, 420]},
+        # Row 2 left + right A1/A2 faculty.
+        {"text": "1BCS304", "bbox": [75, 520, 175, 545]},
+        {"text": "Operating", "bbox": [220, 520, 330, 545]},
+        {"text": "Systems", "bbox": [338, 520, 440, 545]},
+        {"text": "Ms.", "bbox": [500, 520, 535, 545]},
+        {"text": "Greeshmitha", "bbox": [540, 520, 690, 545]},
+        {"text": "Prof.", "bbox": [755, 510, 800, 535]},
+        {"text": "Vijay", "bbox": [806, 510, 860, 535]},
+        {"text": "Prof.", "bbox": [755, 555, 800, 580]},
+        {"text": "Pratima", "bbox": [806, 555, 885, 580]},
+        {"text": "Prof.", "bbox": [955, 520, 1000, 545]},
+        {"text": "Raju", "bbox": [1006, 520, 1060, 545]},
+    ]
+    ocr_layout = {
+        "source": "pdf_text",
+        "text": "Class : 3rd semester (AINDS)-A Room No. : CV 301 Class Teacher : Ms. Greeshmitha Session : AY 2026-2027",
+        "words": words,
+        "layout": {"width": 1200, "height": 700},
+    }
+    crop_box = {"x": 60, "y": 50, "width": 1080, "height": 200}
+
+    assert "Operating Systems" in format_ocr_lines(ocr_layout)
+    extracted = extract_legend_from_page(img, ocr_layout, crop_box)
+    faculty_names = {f["name"] for f in extracted["faculty"]}
+    subject_codes = {s["code"] for s in extracted["subjects"] if s["code"]}
+    assert {"1BCS303", "1BCSL306", "1BCS304"} <= subject_codes
+    assert {"Prof. Abdul Ashiq O K", "Ms. Greeshmitha", "Prof. Vijay", "Prof. Pratima", "Prof. Raju"} <= faculty_names
+    assert any(r["batch"] == "A1" and r["subject_code"] == "1BCSL306" and r["faculty_name"] == "Prof. Vijay" for r in extracted["relationships"])
+    assert any(r["batch"] == "A2" and r["subject_code"] == "1BCSL306" and r["faculty_name"] == "Prof. Raju" for r in extracted["relationships"])
+
+    merged = merge_page_extractions({"subjects": [{"name": "Operating Systems", "code": "1BCS304", "abbreviation": "OS"}], "faculty": [], "relationships": [], "page_details": []}, extracted)
+    os_subj = next(s for s in merged["subjects"] if s["code"] == "1BCS304")
+    assert os_subj["abbreviation"] == "OS"

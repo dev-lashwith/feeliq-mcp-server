@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from .admin_api import router as admin_router
 from .admin_security import bootstrap_admin
-from .database import initialize_database
+from .database import database, initialize_database
 
 
 @asynccontextmanager
@@ -36,6 +36,13 @@ async def add_admin_security_headers(request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.get("/admin/health", include_in_schema=False)
+async def admin_health() -> dict:
+    with database() as connection:
+        connection.execute("SELECT 1").fetchone()
+    return {"status": "ok", "service": "admin"}
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)

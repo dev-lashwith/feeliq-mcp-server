@@ -13,6 +13,18 @@ MIGRATIONS_PATH = Path(__file__).resolve().parents[1] / "migrations"
 _initialized = False
 
 
+def _configure_connection(connection: sqlite3.Connection) -> None:
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 5000")
+    connection.execute("PRAGMA temp_store = MEMORY")
+    connection.execute("PRAGMA cache_size = -16000")
+    try:
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA synchronous = NORMAL")
+    except sqlite3.OperationalError:
+        pass
+
+
 def initialize_database() -> None:
     """Apply each numbered SQL migration once for the local application store."""
     global _initialized
@@ -20,7 +32,7 @@ def initialize_database() -> None:
         return
     STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(DATABASE_PATH, timeout=30) as connection:
-        connection.execute("PRAGMA foreign_keys = ON")
+        _configure_connection(connection)
         connection.execute(
             "CREATE TABLE IF NOT EXISTS schema_migrations "
             "(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
@@ -43,7 +55,7 @@ def database() -> Iterator[sqlite3.Connection]:
     initialize_database()
     connection = sqlite3.connect(DATABASE_PATH, timeout=30)
     connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
+    _configure_connection(connection)
     try:
         yield connection
         connection.commit()

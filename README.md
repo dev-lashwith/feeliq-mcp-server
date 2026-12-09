@@ -19,8 +19,9 @@ The MCP runtime (`app.mcp_api_main:app`, port `8000`) and the local Admin Dashbo
 | `POST /mcp` | Bearer | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`, `resources/read`, `prompts/get`). |
 | `POST /mcp/tools/{tool_name}` | Bearer | REST wrapper executing any registered MCP tool with JSON arguments. |
 | `GET /mcp/auth-check` | Bearer | Validates whether an `Authorization: Bearer <api-key>` token is active. |
+| `GET /mcp/whoami` | Bearer | Returns non-secret metadata for the caller's key (scope, owner, rate limit, CIDRs, expiry). |
 | `GET /api/pages/{page_id}/image` & `/crop` | Bearer | Returns a stored rendered source page PNG or cropped table PNG. |
-| `http://localhost:8001/` | Admin login | Admin Dashboard (`app.admin_main:app`) for managing API users, scoped/rate-limited API keys, metrics, and audit logs. |
+| `http://localhost:8001/` | Admin login | Admin Dashboard (`app.admin_main:app`) for API users, scoped/CIDR-restricted/rotatable keys, sessions, metrics, and audit logs. |
 
 > **Note:** `/docs` and `/redoc` are disabled; the interactive API Reference is served at **`/mcp/docs`**. (Operational `System & Health` diagnostic endpoints stay active on the backend and `/openapi.json` while hidden from the `/mcp/docs` sidebar.)
 
@@ -32,7 +33,7 @@ The MCP runtime (`app.mcp_api_main:app`, port `8000`) and the local Admin Dashbo
 - **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`) with configurable thread concurrency (`OLLAMA_CONCURRENCY`), PyMuPDF (`pymupdf`) positioned digital PDF word mapping, optional Tesseract OCR fallback
 - **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for contour/Hough crop detection, perspective rectification, and merged-cell grid reconstruction
 - **Schedule Intelligence:** Deterministic timetable & multi-batch lab parser (`schedule_parser.py`) + cross-timetable query/clash engine (`schedule_queries.py`)
-- **Persistence:** SQLite (`timetable_analyzer.sqlite3`) with automatic numbered migrations (`mcp-server/migrations/0001`–`0004`)
+- **Persistence:** SQLite (`timetable_analyzer.sqlite3`) in **WAL** mode with automatic numbered migrations (`mcp-server/migrations/0001`–`0005`)
 - **Export:** Single-table and consolidated 4-sheet `.xlsx` generation via `openpyxl`
 
 ---
@@ -105,7 +106,6 @@ docker compose down
 
 - Compose binds `mcp-api` (`8000`) and `admin-api` (`8001`) to `127.0.0.1` by default. To expose `mcp-api` on your local network, set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` (place behind an HTTPS reverse proxy on untrusted networks; keep `admin-api` local).
 - Persistent data (SQLite DB, API key hashes, usage logs, rendered pages, crops, and PDFs) is stored in the `timetable-data` Docker volume.
-- Drop PDFs into `mcp-inbox/` (mounted to `/inbox` inside `mcp-api`) to ingest them via `upload_pdf_from_inbox`.
 
 ---
 
@@ -209,14 +209,13 @@ curl.exe http://localhost:8000/mcp/auth-check `
 
 ---
 
-## Available MCP Tools (27 Tools)
+## Available MCP Tools (26 Tools)
 
 ### Ingestion & Documents
 | Tool | Scope | Purpose |
 | --- | --- | --- |
 | `upload_pdf` | `extract` | Upload a base64 PDF, render pages, detect crops, auto-fill header metadata, and detect SHA-256 duplicates. |
 | `upload_image` | `extract` | Upload a base64 PNG/JPEG/WebP timetable image, detect crop/grid, and store it. |
-| `upload_pdf_from_inbox` | `extract` | Store and process a PDF placed in `MCP_INBOX_DIR` (`mcp-inbox/`). |
 | `list_documents` | `read` | List stored PDF and image documents. |
 | `delete_document` | `approve` | Delete a document along with its pages, timetables, versions, slots, and stored files. |
 
@@ -254,14 +253,16 @@ curl.exe http://localhost:8000/mcp/auth-check `
 | `export_campus_schedule_report` | `read` | Export a consolidated 4-sheet `.xlsx` report (`Timetables Overview`, `Master Schedule`, `Faculty Workload`, `Clash Audit`). |
 | `check_backend_status` | `read` | Backend/admin diagnostic checking Ollama reachability and installed vision models. |
 
-### MCP Resources, Prompts & Key Governance
+### MCP Resources, Prompts & Production Auth Governance
 - **Resources:** `timetable://list`, `timetable://{timetable_id}`, `schedule://clashes`, `schedule://workload`
 - **Prompts:** `audit_campus_schedules`, `find_proxy_teacher`
-- **API Key Scopes & Rate Limits:** Keys enforce hierarchical scopes (`read` < `extract` < `approve`) and a configurable per-key sliding-window limit (`MCP_RATE_LIMIT_PER_MIN`, returning HTTP `429` with `Retry-After` when exceeded).
+- **API Key Scopes, CIDRs & Rotation:** Keys enforce hierarchical scopes (`read` < `extract` < `approve`), optional comma-separated IP/CIDR allowlists (`allowed_cidrs`, returning HTTP `403` when denied), and zero-downtime key rotation (`POST /admin/keys/{key_id}/rotate` or Admin **Rotate** action, with optional `grace_minutes`).
+- **Cryptographic Hashing & Auth Cache:** Admin passwords use `600,000`-round PBKDF2-SHA256 (with transparent login upgrade from legacy rounds), MCP API keys support optional HMAC-SHA256 peppering (`MCP_KEY_PEPPER`, backward-compatible with unpeppered keys), and verified lookups are served from an in-memory TTL cache (`AUTH_CACHE_TTL_SECONDS`) immediately invalidated on revoke, rotate, or user suspension.
+- **Distributed Rate Limiting & Brute-Force Lockout:** Per-key request quotas (`MCP_RATE_LIMIT_PER_MIN` or per-key override) persist in SQLite WAL (`rate_limit_windows`) across workers and emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers (`429` + `Retry-After` when exceeded). Failed admin logins trigger configurable lockout (`ADMIN_LOGIN_MAX_ATTEMPTS`, `ADMIN_LOGIN_LOCKOUT_MINUTES`), and admins can inspect active sessions (`GET /admin/sessions`) or revoke all sessions (`POST /admin/logout-all`).
 
 ### Typical Workflow
 
-1. Ingest a PDF or image via `upload_pdf`, `upload_pdf_from_inbox`, or `upload_image` -> receive `document_id`, `page_id`, `timetable_id`, auto-parsed `metadata`, and `crop_status`.
+1. Ingest a PDF or image via `upload_pdf` or `upload_image` -> receive `document_id`, `page_id`, `timetable_id`, auto-parsed `metadata`, and `crop_status`.
 2. If `crop_status` is `review_required`, inspect the page with `get_page_image` and adjust via `set_manual_crop`.
 3. Run `extract_timetable(timetable_id)` for the grid matrix and `analyze_faculty_table(timetable_id)` for full-page subjects, faculty, and relationships.
 4. Review or finalize with `save_timetable_corrections`, `approve_timetable`, and `verify_faculty_extraction` (each automatically updates normalized `schedule_slots`).
@@ -279,12 +280,16 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and legend extraction. |
 | `OLLAMA_TIMEOUT_SECONDS` | `180` | Request timeout (seconds) for Ollama inference calls. |
 | `OLLAMA_CONCURRENCY` | `4` | Concurrent worker threads used during cell vision transcription. |
-| `MCP_RATE_LIMIT_PER_MIN` | `120` | Default sliding-window request limit per API key per minute (`0` disables). |
+| `MCP_RATE_LIMIT_PER_MIN` | `120` | Default per-minute request limit per API key across workers (`0` disables). |
+| `MCP_KEY_PEPPER` | unset | Optional server-side HMAC-SHA256 pepper for newly created API keys (legacy keys still verify). |
+| `AUTH_CACHE_TTL_SECONDS` | `15` | In-memory TTL cache (seconds) for verified API keys (`0` disables caching). |
+| `TRUST_PROXY_HEADERS` | `false` | Trust `X-Forwarded-For` client IP headers for CIDR checks and login lockouts (enable only behind a reverse proxy). |
+| `ADMIN_LOGIN_MAX_ATTEMPTS` | `5` | Failed admin login attempts before temporary HTTP `429` lockout. |
+| `ADMIN_LOGIN_LOCKOUT_MINUTES` | `15` | Lockout duration and failure counting window (minutes) for `/admin/login`. |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated extra CORS origins (`localhost`/`127.0.0.1` allowed automatically). |
 | `PDF_RENDER_DPI` | `200` | DPI used when rendering PDF pages to PNG. |
 | `MAX_PDF_PAGES` | `100` | Maximum allowed pages per uploaded PDF. |
 | `TIMETABLE_STORAGE_DIR` | `mcp-server/data` | Root directory for SQLite database, PDFs, rendered pages, and crops. |
-| `MCP_INBOX_DIR` | `<storage>/inbox` | Directory read by `upload_pdf_from_inbox` (`/inbox` in Docker Compose). |
 | `ADMIN_BOOTSTRAP_EMAIL` | unset | Initial administrator email for the Admin Dashboard. |
 | `ADMIN_BOOTSTRAP_PASSWORD` | unset | Initial administrator password (minimum 12 characters). |
 
@@ -294,12 +299,13 @@ Upload limits enforced by the server: **20 MB** max upload size and **40 megapix
 
 ## Local Storage & Migrations
 
-On startup, `initialize_database()` creates `timetable_analyzer.sqlite3` under `TIMETABLE_STORAGE_DIR` and applies numbered migrations from `mcp-server/migrations/`:
+On startup, `initialize_database()` configures SQLite WAL mode, creates `timetable_analyzer.sqlite3` under `TIMETABLE_STORAGE_DIR`, and applies numbered migrations from `mcp-server/migrations/`:
 
 1. `0001_document_timetable_store.sql` — `documents`, `pages`, `timetables`, `timetable_versions`, `page_extractions`, `verification_log`
 2. `0002_admin_and_api_access.sql` — `admin_users`, `admin_sessions`, `api_users`, `api_keys`, `api_activity`, `admin_audit`
 3. `0003_schedule_slots.sql` — `schedule_slots` (normalized schedule index with `ON DELETE CASCADE`)
 4. `0004_key_scopes_and_limits.sql` — `api_keys.scope` (`read`/`extract`/`approve`) and `api_keys.rate_limit_per_min`
+5. `0005_production_auth.sql` — `api_keys.allowed_cidrs`, `api_keys.rotated_from_id`, `admin_sessions` client tracking, `admin_login_attempts`, `rate_limit_windows`
 
 ```text
 mcp-server/data/

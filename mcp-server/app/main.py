@@ -22,7 +22,7 @@ from .ollama_client import OllamaError, ollama_status
 from .validation import TableValidationError, validate_and_complete_table
 from .document_api import router as document_router
 from .mcp_server import mcp, mcp_http_app
-from .admin_security import authenticate_mcp_key, check_mcp_rate_limit, current_mcp_key_id, current_mcp_key_scope
+from .admin_security import authenticate_mcp_key, check_mcp_rate_limit, enforce_mcp_bearer_auth
 from .database import initialize_database
 from .processing import extract_table_from_crop
 
@@ -69,39 +69,13 @@ app.add_middleware(
 
 @app.middleware("http")
 async def require_mcp_api_key(request, call_next):
-    if request.url.path.rstrip("/") == "/mcp" and request.method != "OPTIONS":
-        scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not credential.strip():
-            return JSONResponse(
-                {"detail": "A valid MCP API key is required in the Authorization: Bearer header."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        authenticated = await asyncio.to_thread(authenticate_mcp_key, credential.strip())
-        if not authenticated:
-            return JSONResponse(
-                {"detail": "MCP API key is invalid, expired, revoked, or assigned to a suspended user."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        allowed, retry_after = check_mcp_rate_limit(
-            str(authenticated["key_id"]),
-            authenticated.get("rate_limit_per_min"),
-        )
-        if not allowed:
-            return JSONResponse(
-                {"detail": "Rate limit exceeded for this MCP API key. Slow down and retry."},
-                status_code=429,
-                headers={"Retry-After": str(retry_after)},
-            )
-        context_token = current_mcp_key_id.set(authenticated["key_id"])
-        scope_token = current_mcp_key_scope.set(authenticated.get("scope", "approve"))
-        try:
-            return await call_next(request)
-        finally:
-            current_mcp_key_scope.reset(scope_token)
-            current_mcp_key_id.reset(context_token)
-    return await call_next(request)
+    return await enforce_mcp_bearer_auth(
+        request,
+        call_next,
+        protected=request.url.path.rstrip("/") == "/mcp",
+        auth_fn=authenticate_mcp_key,
+        rate_limit_fn=check_mcp_rate_limit,
+    )
 
 
 class Cell(BaseModel):

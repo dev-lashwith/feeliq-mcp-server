@@ -4,7 +4,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     TIMETABLE_STORAGE_DIR=/data \
-    MCP_INBOX_DIR=/inbox \
     OLLAMA_BASE_URL=http://host.docker.internal:11434
 
 WORKDIR /app

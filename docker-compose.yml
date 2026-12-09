@@ -10,10 +10,8 @@ services:
       PDF_RENDER_DPI: ${PDF_RENDER_DPI:-200}
       MAX_PDF_PAGES: ${MAX_PDF_PAGES:-100}
       TIMETABLE_STORAGE_DIR: /data
-      MCP_INBOX_DIR: /inbox
     volumes:
       - timetable-data:/data
-      - ./mcp-inbox:/inbox:ro
     ports:
       - "${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:8000"
     healthcheck:

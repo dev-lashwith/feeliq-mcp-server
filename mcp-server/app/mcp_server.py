@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from mcp.server.fastmcp import Context, FastMCP
 from starlette.datastructures import UploadFile
 
-from .config import MAX_UPLOAD_BYTES, MCP_INBOX_DIR
+from .config import MAX_UPLOAD_BYTES
 from .admin_security import current_mcp_key_id, current_mcp_key_scope, record_mcp_usage, scope_allows
 
 
@@ -72,6 +72,21 @@ async def _backend_call(handler, *args, **kwargs) -> Any:
         raise ValueError(f"Backend returned HTTP {error.status_code}: {error.detail}") from error
 
 
+async def _report_progress(
+    ctx: Context | None,
+    progress: float,
+    total: float = 1.0,
+    message: str | None = None,
+) -> None:
+    """Emit MCP progress notifications only when running inside an active MCP request context."""
+    if ctx is None:
+        return
+    try:
+        await ctx.report_progress(progress, total, message)
+    except (ValueError, LookupError):
+        return
+
+
 def _decode_file(file_base64: str) -> bytes:
     encoded = re.sub(r"\s+", "", file_base64)
     maximum_encoded_size = 4 * ((MAX_UPLOAD_BYTES + 2) // 3)
@@ -86,20 +101,6 @@ def _decode_file(file_base64: str) -> bytes:
     if len(data) > MAX_UPLOAD_BYTES:
         raise ValueError("File exceeds the 20 MB upload limit.")
     return data
-
-
-def _safe_inbox_file(filename: str) -> Path:
-    normalized = filename.replace("\\", "/")
-    if not normalized or normalized in {".", ".."} or Path(normalized).name != normalized:
-        raise ValueError("filename must be a single file name inside the MCP inbox.")
-    path = (MCP_INBOX_DIR / normalized).resolve()
-    if path.parent != MCP_INBOX_DIR:
-        raise ValueError("filename must stay inside the MCP inbox.")
-    if not path.is_file():
-        raise ValueError(f"PDF not found in the MCP inbox: {normalized}")
-    if path.stat().st_size > MAX_UPLOAD_BYTES:
-        raise ValueError("PDF exceeds the 20 MB upload limit.")
-    return path
 
 
 async def _upload_pdf(data: bytes, filename: str, metadata: dict[str, str | None]) -> dict:
@@ -198,8 +199,7 @@ async def upload_pdf(
     ctx: Context | None = None,
 ) -> dict:
     """Upload a PDF as base64, render its pages, detect timetable crops, and save it."""
-    if ctx is not None:
-        await ctx.report_progress(0.1, 1.0, "Decoding PDF and rendering pages...")
+    await _report_progress(ctx, 0.1, 1.0, "Decoding PDF and rendering pages...")
     data = _decode_file(pdf_base64)
     safe_name = Path(filename.replace("\\", "/")).name or "timetable.pdf"
     result = await _upload_pdf(data, safe_name, {
@@ -210,8 +210,7 @@ async def upload_pdf(
         "academic_session": academic_session,
         "room": room,
     })
-    if ctx is not None:
-        await ctx.report_progress(1.0, 1.0, f"Processed {result.get('page_count', 0)} page(s).")
+    await _report_progress(ctx, 1.0, 1.0, f"Processed {result.get('page_count', 0)} page(s).")
     return result
 
 
@@ -229,8 +228,7 @@ async def upload_image(
     ctx: Context | None = None,
 ) -> dict:
     """Upload a PNG/JPEG/WebP timetable image as base64, detect its crop, and save it."""
-    if ctx is not None:
-        await ctx.report_progress(0.1, 1.0, "Decoding image and detecting grid...")
+    await _report_progress(ctx, 0.1, 1.0, "Decoding image and detecting grid...")
     data = _decode_file(image_base64)
     safe_name = Path(filename.replace("\\", "/")).name or "timetable.png"
     result = await _upload_image(data, safe_name, {
@@ -241,8 +239,7 @@ async def upload_image(
         "academic_session": academic_session,
         "room": room,
     })
-    if ctx is not None:
-        await ctx.report_progress(1.0, 1.0, "Image uploaded.")
+    await _report_progress(ctx, 1.0, 1.0, "Image uploaded.")
     return result
 
 
@@ -302,29 +299,6 @@ async def extract_image_or_pdf(
 
 @mcp.tool()
 @track_mcp_tool(scope="extract")
-async def upload_pdf_from_inbox(
-    filename: str,
-    class_name: str | None = None,
-    stream: str | None = None,
-    section: str | None = None,
-    semester: str | None = None,
-    academic_session: str | None = None,
-    room: str | None = None,
-) -> dict:
-    """Upload a PDF from the configured MCP inbox folder by file name."""
-    path = _safe_inbox_file(filename)
-    return await _upload_pdf(path.read_bytes(), path.name, {
-        "class_name": class_name,
-        "stream": stream,
-        "section": section,
-        "semester": semester,
-        "academic_session": academic_session,
-        "room": room,
-    })
-
-
-@mcp.tool()
-@track_mcp_tool(scope="extract")
 async def set_manual_crop(
     page_id: str,
     x: int,
@@ -354,11 +328,9 @@ async def extract_timetable(timetable_id: str, ctx: Context | None = None) -> di
     """Run the saved crop through the existing grid and Ollama timetable extraction pipeline."""
     from .document_api import extract_timetable as backend_extract_timetable
 
-    if ctx is not None:
-        await ctx.report_progress(0.1, 1.0, "Running grid detection and cell transcription...")
+    await _report_progress(ctx, 0.1, 1.0, "Running grid detection and cell transcription...")
     result = await _backend_call(backend_extract_timetable, timetable_id)
-    if ctx is not None:
-        await ctx.report_progress(1.0, 1.0, "Timetable extracted.")
+    await _report_progress(ctx, 1.0, 1.0, "Timetable extracted.")
     return result
 
 
@@ -368,11 +340,9 @@ async def analyze_faculty_table(timetable_id: str, ctx: Context | None = None) -
     """Analyze the complete original source page for subjects, faculty legends, relationships, and metadata."""
     from .document_api import analyze_original_page
 
-    if ctx is not None:
-        await ctx.report_progress(0.1, 1.0, "Analyzing original source page legend and metadata...")
+    await _report_progress(ctx, 0.1, 1.0, "Analyzing original source page legend and metadata...")
     result = await _backend_call(analyze_original_page, timetable_id)
-    if ctx is not None:
-        await ctx.report_progress(1.0, 1.0, "Source page analysis complete.")
+    await _report_progress(ctx, 1.0, 1.0, "Source page analysis complete.")
     return result
 
 

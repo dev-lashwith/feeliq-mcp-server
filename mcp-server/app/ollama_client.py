@@ -12,6 +12,7 @@ import numpy as np
 
 from .config import OLLAMA_BASE_URL, OLLAMA_CONCURRENCY, OLLAMA_MODEL, OLLAMA_TIMEOUT_SECONDS
 from .grid import GridCell
+from .page_analysis import format_ocr_lines
 
 
 class OllamaError(RuntimeError):
@@ -268,8 +269,7 @@ def _extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
         raise OllamaError("Could not encode the original page for whole-page analysis.")
     evidence = {
         "ocr_source": ocr_layout.get("source"),
-        "ocr_text": str(ocr_layout.get("text", ""))[:6000],
-        "ocr_word_positions": ocr_layout.get("words", [])[:500],
+        "ocr_lines": format_ocr_lines(ocr_layout),
         "layout": ocr_layout.get("layout", {}),
     }
     prompt = (
@@ -279,8 +279,8 @@ def _extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
         "3. `faculty`: every distinct instructor/faculty member (name and abbreviation if given; leave unknown field empty).\n"
         "4. `relationships`: subject-to-faculty assignments linking subject_code, subject_name, subject_abbreviation, faculty_name, "
         "faculty_abbreviation, lab batch (e.g. A1/A2/A3), and room if shown.\n"
-        "Use positioned OCR words to read small text accurately and verify against the page image. Return each distinct item once "
-        "with a confidence from 0 to 1 and a short verbatim evidence snippet.\nSupporting OCR and layout evidence:\n"
+        "Use the line-by-line OCR text below to read small text accurately and verify against the page image. Return EVERY distinct subject, "
+        "faculty member, and batch relationship with confidence from 0 to 1 and a short verbatim evidence snippet.\nSupporting OCR and layout evidence:\n"
         + json.dumps(evidence, ensure_ascii=False)
     )
     payload = {
@@ -288,7 +288,7 @@ def _extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
         "stream": False,
         "think": False,
         "format": PAGE_EXTRACTION_SCHEMA,
-        "options": {"temperature": 0, "num_predict": 4096},
+        "options": {"temperature": 0, "num_predict": 4096, "num_ctx": 8192},
         "messages": [{
             "role": "user",
             "content": prompt,
