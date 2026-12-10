@@ -186,8 +186,100 @@ def test_admin_directory_lockouts_metrics_and_system_status(monkeypatch, tmp_pat
     health = _run_coro(admin_main.admin_health())
     assert health == {"status": "ok", "service": "admin"}
 
-    # Verify admin_dashboard.html bindings have zero missing DOM IDs.
+    # Verify admin_dashboard.html bindings have zero missing DOM IDs and FeelIQ V10 tokens.
     html = (Path(__file__).resolve().parents[1] / "app" / "admin_dashboard.html").read_text(encoding="utf-8")
     html_ids = set(re.findall(r'id="([^"]+)"', html))
     js_ids = set(re.findall(r'byId\("([^"]+)"\)', html))
     assert not sorted(js_ids - html_ids)
+    assert "#004aad" in html
+    assert "#ffa51f" in html
+    assert "Poppins" in html
+
+
+def test_platform_controls_signup_approvals_quotas_and_doc_moderation(monkeypatch, tmp_path):
+    import uuid
+    import app.studio_api as studio_api
+
+    admin_ctx = _setup_db(monkeypatch, tmp_path)
+    admin_security.invalidate_platform_settings_cache()
+
+    # Admin enables approval gate + lowers default quota.
+    saved = _run_coro(
+        admin_api.update_platform_settings_endpoint(
+            admin_api.PlatformSettingsUpdate(
+                allow_public_signup=True,
+                require_signup_approval=True,
+                default_user_max_keys=3,
+                default_rate_limit_per_min=90,
+                maintenance_mode=False,
+                platform_announcement="Semester 5 timetables open.",
+            ),
+            admin=admin_ctx,
+        )
+    )
+    assert saved["settings"]["require_signup_approval"] is True
+    assert saved["settings"]["default_user_max_keys"] == 3
+
+    # Developer signs up -> lands in pending queue.
+    signup_res = _run_coro(
+        studio_api.signup(
+            _FakeRequest("/studio/api/signup"),
+            studio_api.StudioSignup(name="Faculty Lead", email="lead@college.edu", password="StrongPassword123!"),
+        )
+    )
+    assert signup_res["approval_status"] == "pending"
+
+    pending_list = _run_coro(
+        admin_api.list_users(q="", status=None, approval_status="pending", limit=50, offset=0, admin=admin_ctx)
+    )
+    assert pending_list["total"] == 1
+    uid = pending_list["users"][0]["id"]
+
+    # Admin approves user & sets custom max_keys=1 + max_rate_limit_per_min=30.
+    approved = _run_coro(admin_api.approve_user(uid, admin=admin_ctx))
+    assert approved["approval_status"] == "approved"
+    quota_upd = _run_coro(
+        admin_api.update_user(
+            uid,
+            admin_api.UserUpdate(max_keys=1, max_rate_limit_per_min=30),
+            admin=admin_ctx,
+        )
+    )
+    assert quota_upd["max_keys"] == 1
+    assert quota_upd["max_rate_limit_per_min"] == 30
+
+    # Document moderation: list + delete stored document cleanly.
+    doc_id = str(uuid.uuid4())
+    page_id = str(uuid.uuid4())
+    tt_id = str(uuid.uuid4())
+    doc_dir = tmp_path / "store" / doc_id
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    with database_module.database() as connection:
+        connection.execute(
+            "INSERT INTO core.documents(id, owner_user_id, filename, storage_dir, sha256, page_count) VALUES (%s, %s, %s, %s, %s, 1)",
+            (doc_id, uid, "sem5_cse.pdf", doc_id, "a" * 64),
+        )
+        connection.execute(
+            "INSERT INTO core.pages(id, document_id, page_number, image_path, width, height, crop_status) VALUES (%s, %s, 1, %s, 800, 600, 'detected')",
+            (page_id, doc_id, f"{doc_id}/pages/page_0001.png"),
+        )
+        connection.execute(
+            "INSERT INTO core.timetables(id, page_id, owner_user_id, metadata_json) VALUES (%s, %s, %s, %s)",
+            (tt_id, page_id, uid, '{"semester": "5"}'),
+        )
+
+    docs = _run_coro(admin_api.list_admin_documents(q="sem5", limit=50, offset=0, admin=admin_ctx))
+    assert docs["total"] == 1
+    assert docs["documents"][0]["owner_email"] == "lead@college.edu"
+
+    deleted = _run_coro(admin_api.delete_admin_document(doc_id, admin=admin_ctx))
+    assert deleted["deleted"] is True
+    assert _run_coro(admin_api.list_admin_documents(q="", limit=50, offset=0, admin=admin_ctx))["total"] == 0
+
+    # Admin permanent API key deletion invalidates auth cache and removes key row.
+    k_del = _run_coro(admin_api.create_key(admin_api.KeyCreate(user_id=uid, name="TempKey"), admin=admin_ctx))
+    assert admin_security.authenticate_mcp_key(k_del["api_key"]) is not None
+    del_key_res = _run_coro(admin_api.delete_key(k_del["id"], admin=admin_ctx))
+    assert del_key_res == {"deleted": True, "id": k_del["id"]}
+    assert admin_security.authenticate_mcp_key(k_del["api_key"]) is None
+    assert _run_coro(admin_api.list_keys(user_id=uid, status=None, scope=None, q="", limit=50, offset=0, admin=admin_ctx))["total"] == 0

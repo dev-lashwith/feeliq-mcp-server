@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from .database import database
+from .database import database, parse_json_field
 from .schedule_parser import format_minutes, normalize_day, parse_time_point, sync_timetable_schedule
 
 
@@ -32,7 +32,7 @@ def reindex_all_schedules() -> dict[str, Any]:
     """Rebuild normalized schedule_slots for all timetables that have an extracted version."""
     with database() as connection:
         rows = connection.execute(
-            "SELECT DISTINCT timetable_id FROM timetable_versions"
+            "SELECT DISTINCT timetable_id FROM core.timetable_versions"
         ).fetchall()
     indexed: dict[str, int] = {}
     for row in rows:
@@ -63,18 +63,18 @@ def query_schedule_slots(
     params: list[Any] = []
 
     if not include_breaks:
-        clauses.append("is_break = 0")
+        clauses.append("is_break = FALSE")
     if approved_only:
         clauses.append("verification_status = 'approved'")
     if day:
         norm_day = normalize_day(day)
         if not norm_day:
             raise ValueError(f"Unrecognized day of week: {day!r}")
-        clauses.append("day_of_week = ?")
+        clauses.append("day_of_week = %s")
         params.append(norm_day[0])
     if start_time:
         win_start, win_end = _time_window(start_time, end_time)
-        clauses.append("start_minutes < ? AND end_minutes > ?")
+        clauses.append("start_minutes < %s AND end_minutes > %s")
         params.extend([win_end, win_start])
     for col, val in (
         ("semester", semester),
@@ -83,15 +83,15 @@ def query_schedule_slots(
         ("room", room),
     ):
         if val:
-            clauses.append(f"LOWER({col}) LIKE ?")
+            clauses.append(f"LOWER({col}) LIKE %s")
             params.append(f"%{val.strip().lower()}%")
     if subject:
         pat = f"%{subject.strip().lower()}%"
-        clauses.append("(LOWER(subject_text) LIKE ? OR LOWER(subject_code) LIKE ? OR LOWER(raw_text) LIKE ?)")
+        clauses.append("(LOWER(subject_text) LIKE %s OR LOWER(subject_code) LIKE %s OR LOWER(raw_text) LIKE %s)")
         params.extend([pat, pat, pat])
     if faculty:
         pat = f"%{faculty.strip().lower()}%"
-        clauses.append("(LOWER(faculty_name) LIKE ? OR LOWER(faculty_abbr) LIKE ?)")
+        clauses.append("(LOWER(faculty_name) LIKE %s OR LOWER(faculty_abbr) LIKE %s)")
         params.extend([pat, pat])
 
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
@@ -101,7 +101,7 @@ def query_schedule_slots(
                        start_time, end_time, start_minutes, end_minutes, is_break,
                        subject_text, subject_code, faculty_name, faculty_abbr,
                        room, batch, class_name, stream, section, semester, academic_session
-                FROM schedule_slots {where}
+                FROM schedule.schedule_slots {where}
                 ORDER BY day_order, start_minutes, section, batch""",
             params,
         ).fetchall()
@@ -113,13 +113,13 @@ def _collect_known_faculty(verified_only: bool) -> dict[str, dict[str, Any]]:
     with database() as connection:
         pe_rows = connection.execute(
             """SELECT p.timetable_id, p.extraction_json, p.verification_status
-               FROM page_extractions p
-               WHERE p.id = (SELECT MAX(p2.id) FROM page_extractions p2 WHERE p2.timetable_id = p.timetable_id)"""
+               FROM core.page_extractions p
+               WHERE p.id = (SELECT MAX(p2.id) FROM core.page_extractions p2 WHERE p2.timetable_id = p.timetable_id)"""
         ).fetchall()
         for row in pe_rows:
             if verified_only and row["verification_status"] != "verified":
                 continue
-            data = json.loads(row["extraction_json"])
+            data = parse_json_field(row["extraction_json"], {})
             for fac in data.get("faculty") or []:
                 name = str(fac.get("name") or "").strip()
                 abbr = str(fac.get("abbreviation") or "").strip()
@@ -134,7 +134,7 @@ def _collect_known_faculty(verified_only: bool) -> dict[str, dict[str, Any]]:
                     }
 
         slot_rows = connection.execute(
-            "SELECT DISTINCT faculty_name, faculty_abbr, verification_status FROM schedule_slots WHERE is_break = 0 AND (faculty_name != '' OR faculty_abbr != '')"
+            "SELECT DISTINCT faculty_name, faculty_abbr, verification_status FROM schedule.schedule_slots WHERE is_break = FALSE AND (faculty_name != '' OR faculty_abbr != '')"
         ).fetchall()
         for row in slot_rows:
             if verified_only and row["verification_status"] != "approved":
@@ -168,8 +168,8 @@ def find_free_faculty(
         busy_rows = connection.execute(
             """SELECT timetable_id, start_time, end_time, subject_text, subject_code,
                       faculty_name, faculty_abbr, room, batch, semester, section
-               FROM schedule_slots
-               WHERE is_break = 0 AND day_of_week = ? AND start_minutes < ? AND end_minutes > ?""",
+               FROM schedule.schedule_slots
+               WHERE is_break = FALSE AND day_of_week = %s AND start_minutes < %s AND end_minutes > %s""",
             (norm_day[0], win_end, win_start),
         ).fetchall()
 
@@ -212,12 +212,12 @@ def find_free_rooms(
 
     known_rooms: dict[str, str] = {}
     with database() as connection:
-        for row in connection.execute("SELECT DISTINCT room FROM schedule_slots WHERE room != ''").fetchall():
+        for row in connection.execute("SELECT DISTINCT room FROM schedule.schedule_slots WHERE room != ''").fetchall():
             canon = _canonical_room(row["room"])
             if canon and canon not in known_rooms:
                 known_rooms[canon] = row["room"].strip()
-        for row in connection.execute("SELECT metadata_json FROM timetables").fetchall():
-            meta = json.loads(row["metadata_json"])
+        for row in connection.execute("SELECT metadata_json FROM core.timetables").fetchall():
+            meta = parse_json_field(row["metadata_json"], {})
             room = str(meta.get("room") or "").strip()
             canon = _canonical_room(room)
             if canon and canon not in known_rooms:
@@ -226,8 +226,8 @@ def find_free_rooms(
         occupied_rows = connection.execute(
             """SELECT timetable_id, room, start_time, end_time, subject_text, subject_code,
                       faculty_name, batch, semester, section
-               FROM schedule_slots
-               WHERE is_break = 0 AND room != '' AND day_of_week = ? AND start_minutes < ? AND end_minutes > ?""",
+               FROM schedule.schedule_slots
+               WHERE is_break = FALSE AND room != '' AND day_of_week = %s AND start_minutes < %s AND end_minutes > %s""",
             (norm_day[0], win_end, win_start),
         ).fetchall()
 
@@ -268,11 +268,11 @@ def get_faculty_schedule(faculty_query: str, day: str | None = None) -> dict[str
 
 
 def weekly_workload_audit(approved_only: bool = False) -> dict[str, Any]:
-    where = "WHERE is_break = 0" + (" AND verification_status = 'approved'" if approved_only else "")
+    where = "WHERE is_break = FALSE" + (" AND verification_status = 'approved'" if approved_only else "")
     with database() as connection:
         rows = connection.execute(
             f"""SELECT faculty_name, faculty_abbr, subject_text, start_minutes, end_minutes, timetable_id
-                FROM schedule_slots {where}"""
+                FROM schedule.schedule_slots {where}"""
         ).fetchall()
 
     per_faculty: dict[str, dict[str, Any]] = {}
@@ -318,7 +318,7 @@ def weekly_workload_audit(approved_only: bool = False) -> dict[str, Any]:
 
 
 def detect_schedule_clashes(approved_only: bool = False) -> dict[str, Any]:
-    where = "WHERE is_break = 0" + (" AND verification_status = 'approved'" if approved_only else "")
+    where = "WHERE is_break = FALSE" + (" AND verification_status = 'approved'" if approved_only else "")
     with database() as connection:
         rows = [
             dict(r)
@@ -326,7 +326,7 @@ def detect_schedule_clashes(approved_only: bool = False) -> dict[str, Any]:
                 f"""SELECT id, timetable_id, day_of_week, day_order, start_time, end_time,
                            start_minutes, end_minutes, subject_text, faculty_name, faculty_abbr,
                            room, batch, semester, section
-                    FROM schedule_slots {where}
+                    FROM schedule.schedule_slots {where}
                     ORDER BY day_order, start_minutes"""
             ).fetchall()
         ]
@@ -424,13 +424,13 @@ def build_campus_schedule_workbook(approved_only: bool = False) -> bytes:
     with database() as connection:
         tt_rows = connection.execute(
             """SELECT t.id, t.metadata_json, d.filename, p.page_number, p.crop_status,
-                      (SELECT verification_status FROM timetable_versions v
+                      (SELECT verification_status FROM core.timetable_versions v
                        WHERE v.timetable_id = t.id ORDER BY version_number DESC LIMIT 1) AS verification_status,
-                      (SELECT COUNT(*) FROM schedule_slots s
-                       WHERE s.timetable_id = t.id AND s.is_break = 0) AS slot_count
-               FROM timetables t
-               JOIN pages p ON p.id = t.page_id
-               JOIN documents d ON d.id = p.document_id
+                      (SELECT COUNT(*) FROM schedule.schedule_slots s
+                       WHERE s.timetable_id = t.id AND s.is_break = FALSE) AS slot_count
+               FROM core.timetables t
+               JOIN core.pages p ON p.id = t.page_id
+               JOIN core.documents d ON d.id = p.document_id
                ORDER BY d.uploaded_at DESC, p.page_number"""
         ).fetchall()
     overview_data = []
@@ -438,7 +438,7 @@ def build_campus_schedule_workbook(approved_only: bool = False) -> bytes:
         status = row["verification_status"] or "unverified"
         if approved_only and status != "approved":
             continue
-        meta = json.loads(row["metadata_json"])
+        meta = parse_json_field(row["metadata_json"], {})
         overview_data.append([
             row["id"],
             row["filename"],

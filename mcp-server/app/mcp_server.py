@@ -118,22 +118,22 @@ async def _upload_image(data: bytes, filename: str, metadata: dict[str, str | No
 
 
 async def _read_page_image(page_id: str, image_kind: Literal["source", "crop"]) -> dict:
-    from .database import database
+    from .config import STORAGE_ROOT
+    from .database import database, is_valid_uuid
+    from .storage_backend import read_bytes
 
+    if not is_valid_uuid(page_id):
+        raise ValueError("Page not found.")
     with database() as connection:
-        row = connection.execute("SELECT image_path, crop_path FROM pages WHERE id = ?", (page_id,)).fetchone()
+        row = connection.execute("SELECT image_path, crop_path FROM core.pages WHERE id = %s", (page_id,)).fetchone()
     if not row:
         raise ValueError("Page not found.")
     path_text = row["image_path"] if image_kind == "source" else row["crop_path"]
     if not path_text:
         raise ValueError("No timetable crop is saved for this page yet.")
-    path = Path(path_text)
-    if not path.is_file():
+    image_data = read_bytes(path_text, storage_root=STORAGE_ROOT)
+    if not image_data:
         raise ValueError(f"The saved {image_kind} image is not available.")
-    try:
-        image_data = path.read_bytes()
-    except OSError as error:
-        raise ValueError(f"Could not read the saved {image_kind} image.") from error
     return {
         "page_id": page_id,
         "image_kind": image_kind,

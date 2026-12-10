@@ -1,16 +1,219 @@
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
+import threading
+import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
-from .config import STORAGE_ROOT
+from .config import DATABASE_URL, DB_POOL_MAX, DB_POOL_MIN, STORAGE_ROOT
+
+try:
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+except ImportError:  # pragma: no cover - optional when running offline SQLite tests without psycopg installed
+    ConnectionPool = None  # type: ignore[assignment]
+    dict_row = None  # type: ignore[assignment]
 
 
 DATABASE_PATH = STORAGE_ROOT / "timetable_analyzer.sqlite3"
 MIGRATIONS_PATH = Path(__file__).resolve().parents[1] / "migrations"
 _initialized = False
+_pg_pool: Any = None
+_pg_pool_dsn: str = ""
+_pg_pool_lock = threading.Lock()
+
+_SINGLE_QUOTED_RE = re.compile(r"'(?:''|[^'])*'")
+_SCHEMA_PREFIX_RE = re.compile(r"\b(?:core|schedule|access|telemetry|platform)\.")
+_CAST_SUFFIX_RE = re.compile(r"::(?:jsonb|json|uuid|text|citext|bigint|integer|boolean)\b", re.IGNORECASE)
+
+
+def is_postgres() -> bool:
+    return bool((DATABASE_URL or "").strip())
+
+
+def is_valid_uuid(value: object) -> bool:
+    if isinstance(value, uuid.UUID):
+        return True
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        uuid.UUID(value.strip())
+    except ValueError:
+        return False
+    return True
+
+
+def require_pg_uuid(value: object) -> bool:
+    return (not is_postgres()) or is_valid_uuid(value)
+
+
+def parse_json_field(value: Any, default: Any = None) -> Any:
+    if value is None:
+        return default
+    if isinstance(value, (dict, list, bool, int, float)):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return default
+        try:
+            return json.loads(text)
+        except ValueError:
+            return default
+    return default
+
+
+def _normalize_pg_value(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    return value
+
+
+def _normalize_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {key: _normalize_pg_value(val) for key, val in row.items()}
+
+
+def _translate_sql_chunk(chunk: str) -> str:
+    chunk = chunk.replace("%s", "?")
+    chunk = re.sub(r"\bplatform\.settings\b", "platform_settings", chunk)
+    chunk = _SCHEMA_PREFIX_RE.sub("", chunk)
+    chunk = _CAST_SUFFIX_RE.sub("", chunk)
+    chunk = re.sub(r"\bNOW\(\)", "CURRENT_TIMESTAMP", chunk, flags=re.IGNORECASE)
+    chunk = re.sub(r"\bILIKE\b", "LIKE", chunk, flags=re.IGNORECASE)
+    return chunk
+
+
+def _translate_sql_for_sqlite(sql: str) -> str:
+    parts: list[str] = []
+    last = 0
+    for match in _SINGLE_QUOTED_RE.finditer(sql):
+        if match.start() > last:
+            parts.append(_translate_sql_chunk(sql[last : match.start()]))
+        parts.append(match.group(0))
+        last = match.end()
+    if last < len(sql):
+        parts.append(_translate_sql_chunk(sql[last:]))
+    return "".join(parts)
+
+
+def _normalize_postgres_dsn(dsn: str) -> str:
+    cleaned = (dsn or "").strip()
+    if not cleaned:
+        return ""
+    lowered = cleaned.lower()
+    if ("supabase.co" in lowered or "supabase.com" in lowered) and "sslmode=" not in lowered:
+        sep = "&" if "?" in cleaned else "?"
+        cleaned = f"{cleaned}{sep}sslmode=require"
+    return cleaned
+
+
+def _build_pg_pool(dsn: str) -> Any:
+    if ConnectionPool is None:
+        raise RuntimeError("psycopg_pool is not installed. Run `pip install -r requirements.txt`.")
+    conn_kwargs: dict[str, Any] = {
+        "prepare_threshold": None,
+        "autocommit": False,
+    }
+    if dict_row is not None:
+        conn_kwargs["row_factory"] = dict_row
+    return ConnectionPool(
+        dsn,
+        min_size=DB_POOL_MIN,
+        max_size=DB_POOL_MAX,
+        open=True,
+        kwargs=conn_kwargs,
+    )
+
+
+def _get_pg_pool() -> Any:
+    global _pg_pool, _pg_pool_dsn
+    dsn = _normalize_postgres_dsn(DATABASE_URL)
+    if not dsn:
+        raise RuntimeError("DATABASE_URL is empty.")
+    with _pg_pool_lock:
+        if _pg_pool is not None and _pg_pool_dsn == dsn:
+            return _pg_pool
+        if _pg_pool is not None:
+            try:
+                _pg_pool.close()
+            except Exception:
+                pass
+        _pg_pool = _build_pg_pool(dsn)
+        _pg_pool_dsn = dsn
+        return _pg_pool
+
+
+class _PgCursorWrapper:
+    def __init__(self, cursor) -> None:
+        self._cursor = cursor
+
+    def fetchone(self) -> dict[str, Any] | None:
+        return _normalize_row(self._cursor.fetchone())
+
+    def fetchall(self) -> list[dict[str, Any]]:
+        return [_normalize_row(row) or {} for row in self._cursor.fetchall()]
+
+    @property
+    def rowcount(self) -> int:
+        return self._cursor.rowcount
+
+    def __iter__(self):
+        for row in self._cursor:
+            yield _normalize_row(row)
+
+
+class _PgConnectionWrapper:
+    def __init__(self, connection) -> None:
+        self._connection = connection
+
+    def execute(self, sql: str, params: tuple | list | dict | None = None) -> _PgCursorWrapper:
+        cursor = self._connection.execute(sql, params)
+        return _PgCursorWrapper(cursor)
+
+    def executemany(self, sql: str, seq_of_params) -> None:
+        with self._connection.cursor() as cursor:
+            cursor.executemany(sql, seq_of_params)
+
+    def commit(self) -> None:
+        self._connection.commit()
+
+    def rollback(self) -> None:
+        self._connection.rollback()
+
+
+class _SqliteCompatConnection:
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
+
+    def execute(self, sql: str, params: tuple | list = ()) -> sqlite3.Cursor:
+        return self._connection.execute(_translate_sql_for_sqlite(sql), params)
+
+    def executemany(self, sql: str, seq_of_params) -> sqlite3.Cursor:
+        return self._connection.executemany(_translate_sql_for_sqlite(sql), seq_of_params)
+
+    def executescript(self, sql_script: str) -> sqlite3.Cursor:
+        return self._connection.executescript(sql_script)
+
+    def commit(self) -> None:
+        self._connection.commit()
+
+    def rollback(self) -> None:
+        self._connection.rollback()
+
+    def close(self) -> None:
+        self._connection.close()
 
 
 def _configure_connection(connection: sqlite3.Connection) -> None:
@@ -25,9 +228,48 @@ def _configure_connection(connection: sqlite3.Connection) -> None:
         pass
 
 
+_SQLITE_COLUMN_GUARDS: dict[str, list[tuple[str, str]]] = {
+    "admin_audit": [
+        ("admin_email", "TEXT NOT NULL DEFAULT ''"),
+        ("details_json", "TEXT"),
+    ],
+    "api_users": [
+        ("password_hash", "TEXT"),
+        ("role", "TEXT NOT NULL DEFAULT 'developer'"),
+        ("approval_status", "TEXT NOT NULL DEFAULT 'approved'"),
+        ("max_keys", "INTEGER"),
+        ("max_rate_limit_per_min", "INTEGER"),
+        ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
+        ("last_login_at", "TEXT"),
+    ],
+    "documents": [
+        ("owner_user_id", "TEXT REFERENCES api_users(id) ON DELETE SET NULL"),
+    ],
+    "timetables": [
+        ("owner_user_id", "TEXT REFERENCES api_users(id) ON DELETE SET NULL"),
+    ],
+}
+
+
+def _ensure_sqlite_schema_parity(connection: sqlite3.Connection) -> None:
+    """Backfill columns added cleanly to parity migrations on pre-existing SQLite DBs."""
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for table, specs in _SQLITE_COLUMN_GUARDS.items():
+        if table not in tables:
+            continue
+        existing_cols = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+        for col_name, col_ddl in specs:
+            if col_name not in existing_cols:
+                connection.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}")
+
+
 def initialize_database() -> None:
-    """Apply each numbered SQL migration once for the local application store."""
+    """Ensure the configured database backend is initialized."""
     global _initialized
+    if is_postgres():
+        _get_pg_pool()
+        _initialized = True
+        return
     if _initialized:
         return
     STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -47,17 +289,29 @@ def initialize_database() -> None:
                 + sql
                 + f"\nINSERT INTO schema_migrations(version) VALUES ({migration.name!r});\nCOMMIT;"
             )
+        _ensure_sqlite_schema_parity(connection)
     _initialized = True
 
 
 @contextmanager
-def database() -> Iterator[sqlite3.Connection]:
+def database() -> Iterator[_PgConnectionWrapper | _SqliteCompatConnection]:
+    if is_postgres():
+        pool = _get_pg_pool()
+        with pool.connection() as pg_conn:
+            try:
+                yield _PgConnectionWrapper(pg_conn)
+                pg_conn.commit()
+            except Exception:
+                pg_conn.rollback()
+                raise
+        return
+
     initialize_database()
     connection = sqlite3.connect(DATABASE_PATH, timeout=30)
     connection.row_factory = sqlite3.Row
     _configure_connection(connection)
     try:
-        yield connection
+        yield _SqliteCompatConnection(connection)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -66,5 +320,33 @@ def database() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def row_dict(row: sqlite3.Row | None) -> dict | None:
-    return dict(row) if row is not None else None
+def row_dict(row: Any) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    if isinstance(row, dict):
+        return _normalize_row(row)
+    return dict(row)
+
+
+def database_health() -> dict[str, Any]:
+    """Return safe, secret-free runtime status of the configured database backend."""
+    if is_postgres():
+        try:
+            with database() as conn:
+                conn.execute("SELECT 1").fetchone()
+            pool = _get_pg_pool()
+            stats = pool.get_stats() if hasattr(pool, "get_stats") else {}
+            return {
+                "backend": "postgres",
+                "connected": True,
+                "pool_min": DB_POOL_MIN,
+                "pool_max": DB_POOL_MAX,
+                "pool_stats": stats,
+            }
+        except Exception as error:
+            return {"backend": "postgres", "connected": False, "error": str(error)[:160]}
+    return {
+        "backend": "sqlite",
+        "connected": True,
+        "path": str(DATABASE_PATH),
+    }

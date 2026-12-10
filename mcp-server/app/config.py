@@ -26,3 +26,16 @@ STORAGE_ROOT = Path(
 ).expanduser().resolve()
 ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "").strip().lower()
 ADMIN_BOOTSTRAP_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "")
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DB_POOL_MIN = max(1, int(os.getenv("DB_POOL_MIN", "1")))
+DB_POOL_MAX = max(DB_POOL_MIN, int(os.getenv("DB_POOL_MAX", "10")))
+
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_SECRET_KEY = (
+    os.getenv("SUPABASE_SECRET_KEY", "") or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+).strip()
+SUPABASE_STORAGE_BUCKET = (
+    os.getenv("SUPABASE_STORAGE_BUCKET", "timetable-files").strip() or "timetable-files"
+)
+USER_SESSION_TTL_HOURS = max(1, int(os.getenv("USER_SESSION_TTL_HOURS", "168")))

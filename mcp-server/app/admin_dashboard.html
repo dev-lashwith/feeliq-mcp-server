@@ -4,43 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Timetable Analyzer · Admin Console</title>
+  <title>FeelIQ Timetable · Admin Control Plane</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root{
-      --bg:#f8f9fb;
+      --bg:#f6f8fc;
       --surface:#ffffff;
-      --ink:#111318;
-      --muted:#6e7582;
-      --line:#e8ebf0;
-      --line-soft:#f1f3f7;
-      --obsidian:#111318;
-      --teal:#0e9f88;
-      --teal-soft:#e8f8f5;
-      --violet:#7c3aed;
-      --violet-soft:#f3edff;
-      --lime:#84cc16;
-      --lime-soft:#ecfccb;
-      --amber:#ea580c;
-      --amber-soft:#ffedd5;
-      --red:#dc2626;
-      --red-soft:#fee2e2;
-      --shadow:0 1px 3px rgba(17,19,24,.03),0 10px 30px rgba(17,19,24,.04);
-      --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-      --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      --ink:#060606;
+      --muted:#5a677d;
+      --line:#e2e8f2;
+      --line-soft:#edf1f8;
+      --obsidian:#060606;
+      --teal:#004aad;
+      --teal-soft:#eaf2ff;
+      --violet:#ffa51f;
+      --violet-soft:#fff7eb;
+      --lime:#0f7644;
+      --lime-soft:#e7f6ee;
+      --amber:#ffa51f;
+      --amber-soft:#fff7eb;
+      --red:#b42318;
+      --red-soft:#feeceb;
+      --shadow:0 1px 3px rgba(6,6,6,.03),0 10px 30px rgba(0,74,173,.05);
+      --sans:"Poppins",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
     }
     *{box-sizing:border-box}
-    body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+    html,body{height:100%}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
     button,input,select,textarea{font:inherit}
     button{cursor:pointer}
     a{color:inherit}
     .hidden{display:none!important}
+    ::-webkit-scrollbar{width:7px;height:7px}
+    ::-webkit-scrollbar-track{background:transparent}
+    ::-webkit-scrollbar-thumb{background:#d4dce9;border-radius:999px}
+    ::-webkit-scrollbar-thumb:hover{background:#b8c4d9}
 
     /* Login */
-    .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 18% 12%,#f3edff 0,transparent 38%),radial-gradient(circle at 82% 85%,#e8f8f5 0,transparent 36%),var(--bg)}
+    .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 18% 12%,rgba(0,74,173,.09) 0,transparent 42%),radial-gradient(circle at 82% 85%,rgba(255,165,31,.15) 0,transparent 40%),var(--bg)}
     .login-card{width:min(430px,100%);padding:34px;background:var(--surface);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
     .brand-row{display:flex;align-items:center;gap:10px}
-    .brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--obsidian);color:#fff;flex-shrink:0}
-    .eyebrow{text-transform:uppercase;letter-spacing:.12em;color:var(--violet);font-size:10px;font-weight:700;margin:20px 0 6px}
+    .brand-mark{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#004aad;color:#fff;flex-shrink:0}
+    .eyebrow{text-transform:uppercase;letter-spacing:.12em;color:#004aad;font-size:10px;font-weight:700;margin:20px 0 6px}
     .login-card h1{font-size:26px;font-weight:600;margin:0 0 8px;letter-spacing:-.035em}
     .subtle{color:var(--muted);line-height:1.5;font-size:13px}
     .field{display:grid;gap:6px;margin:14px 0}
@@ -52,8 +60,8 @@
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:#fff;color:var(--ink);font-weight:600;font-size:12.5px;transition:all .15s}
     .btn:hover:not(:disabled){background:#f5f6f9;border-color:#d8dde6}
     .btn:disabled{opacity:.45;cursor:not-allowed}
-    .btn-primary{background:var(--teal);border-color:var(--teal);color:#fff}
-    .btn-primary:hover:not(:disabled){background:#0c8b77;border-color:#0c8b77}
+    .btn-primary{background:#004aad;border-color:#004aad;color:#fff}
+    .btn-primary:hover:not(:disabled){background:#003782;border-color:#003782}
     .btn-dark{background:var(--obsidian);border-color:var(--obsidian);color:#fff}
     .btn-dark:hover:not(:disabled){background:#242833}
     .btn-soft{background:#f5f6fa;border-color:var(--line);color:var(--ink)}
@@ -67,112 +75,127 @@
     .error{color:var(--red);font-size:12.5px;min-height:18px;margin-top:8px}
     .success{color:var(--teal)}
 
-    /* Shell (Boston clean white sidebar + Nodus top nav pills) */
-    .app-shell{min-height:100vh;display:grid;grid-template-columns:236px minmax(0,1fr)}
-    .sidebar{background:var(--surface);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:22px;position:sticky;top:0;height:100vh}
-    .side-brand{display:flex;align-items:center;gap:10px;padding:4px 8px}
+    /* Native Desktop App Shell (Fixed Viewport Sidebar + Independently Scrollable Workspace) */
+    .app-shell{height:100vh;overflow:hidden;display:grid;grid-template-columns:248px minmax(0,1fr)}
+    .sidebar{background:var(--surface);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:18px;height:100vh;overflow-y:auto;user-select:none}
+    .side-brand{display:flex;align-items:center;gap:10px;padding:6px 8px 10px;border-bottom:1px solid var(--line-soft)}
     .side-brand strong{display:block;font-size:14px;font-weight:700;letter-spacing:-.02em}
     .side-brand small{display:block;color:var(--muted);font-size:11px}
-    .nav-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#9aa1ae;padding:0 10px 8px;font-weight:700}
-    .nav-list{display:grid;gap:4px}
-    .nav-btn{border:0;background:transparent;color:#4f5664;text-align:left;padding:9px 12px;border-radius:10px;display:flex;gap:10px;align-items:center;font-size:13px;font-weight:550;transition:all .15s}
+    .nav-label{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#8e9ab0;padding:0 10px 6px;font-weight:700}
+    .nav-list{display:grid;gap:3px}
+    .nav-btn{border:0;background:transparent;color:#4f5664;text-align:left;padding:9px 12px;border-radius:10px;display:flex;gap:10px;align-items:center;font-size:13px;font-weight:500;transition:background .12s ease,color .12s ease;width:100%}
     .nav-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;flex-shrink:0;opacity:.75}
-    .nav-btn:hover{background:#f4f5f8;color:var(--ink)}
-    .nav-btn.active{background:var(--obsidian);color:#fff;font-weight:600}
-    .nav-btn.active svg{opacity:1}
-    .side-foot{margin-top:auto;border-top:1px solid var(--line-soft);padding:14px 8px 4px;color:var(--muted);font-size:11px;line-height:1.5}
+    .nav-btn:hover{background:#f2f5fa;color:var(--ink)}
+    .nav-btn.active{background:#eaf2ff;color:#004aad;font-weight:600}
+    .nav-btn.active svg{opacity:1;stroke:#004aad}
+    .nav-badge{margin-left:auto;background:#ffa51f;color:#060606;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px}
+    .side-foot{margin-top:auto;border-top:1px solid var(--line-soft);padding:12px 8px 4px;color:var(--muted);font-size:11px;line-height:1.5}
 
-    /* Main + Topbar */
-    .main{min-width:0;display:flex;flex-direction:column}
-    .topbar{height:68px;background:rgba(255,255,255,.92);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 28px;position:sticky;top:0;z-index:4;backdrop-filter:blur(10px)}
-    .top-left{display:flex;align-items:center;gap:16px;flex:1;min-width:0}
-    .search-box{position:relative;width:min(320px,100%)}
-    .search-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:#9aa1ae;pointer-events:none}
-    .search-box input{width:100%;padding:8px 12px 8px 34px;border:1px solid var(--line);border-radius:10px;background:#fafbfc;font-size:12.5px;color:var(--ink);outline:none}
-    .search-box input:focus{background:#fff;border-color:var(--obsidian)}
-    .top-pills{display:flex;align-items:center;gap:4px;overflow:auto}
-    .top-pill{border:0;background:transparent;color:var(--muted);padding:6px 13px;border-radius:999px;font-size:12px;font-weight:550;white-space:nowrap}
-    .top-pill:hover{color:var(--ink);background:#f3f4f6}
-    .top-pill.active{background:var(--obsidian);color:#fff}
-    .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
-    .priv-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fafbfc;color:var(--ink);padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:600}
+    /* Main + Native Top Toolbar */
+    .main{min-width:0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+    .topbar{height:58px;flex-shrink:0;background:rgba(255,255,255,.94);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 24px;z-index:20;backdrop-filter:blur(12px)}
+    .top-left{display:flex;align-items:center;gap:14px;flex:1;min-width:0}
+    .top-crumb{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;flex-shrink:0}
+    .top-crumb-dot{width:8px;height:8px;border-radius:50%;background:#004aad;flex-shrink:0}
+    .search-box{position:relative;width:min(360px,100%);flex:1;max-width:380px;min-width:160px}
+    .search-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:#8e9ab0;pointer-events:none}
+    .search-box input{width:100%;height:34px;padding:6px 46px 6px 34px;border:1px solid var(--line);border-radius:9px;background:#f7f9fc;font-size:12.5px;color:var(--ink);outline:none;transition:border-color .15s,background .15s,box-shadow .15s}
+    .search-box input:focus{background:#fff;border-color:#004aad;box-shadow:0 0 0 3px rgba(0,74,173,.1)}
+    .kbd-hint{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-family:var(--mono);font-size:10px;color:#7a8599;background:#fff;border:1px solid var(--line);border-radius:5px;padding:1px 5px;pointer-events:none}
+    .top-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;white-space:nowrap}
+    .priv-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#f7f9fc;color:var(--ink);padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap}
     .priv-pill i{width:6px;height:6px;border-radius:50%;background:var(--teal)}
-    .avatar-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600}
-    .avatar-dot{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,var(--violet),var(--teal));color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700}
+    .avatar-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:12px;font-weight:600;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .avatar-dot{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#004aad,#ffa51f);color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;flex-shrink:0}
 
-    /* Content */
-    .content{max-width:1440px;width:100%;margin:0 auto;padding:24px 28px 48px}
-    .view{display:none}
-    .view.active{display:block}
-    .view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:20px;flex-wrap:wrap}
-    .view-head h1{font-size:26px;font-weight:500;letter-spacing:-.035em;margin:0 0 4px}
-    .view-head p{margin:0;color:var(--muted);font-size:13px}
+    /* Scrollable App Content Canvas */
+    .content{flex:1;overflow-y:auto;overflow-x:hidden;width:100%;max-width:1440px;margin:0 auto;padding:22px 26px 48px}
+    .view{display:none;min-width:0}
+    .view.active{display:block;animation:viewFade .14s ease-out}
+    @keyframes viewFade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+    .view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+    .view-head h1{font-size:24px;font-weight:700;letter-spacing:-.025em;margin:0 0 3px}
+    .view-head p{margin:0;color:var(--muted);font-size:12.5px}
     .eyebrow.compact{margin:0 0 4px}
 
-    /* Cards & 4-KPI Row (Boston proportions + Nodus clean hairline & badge pills) */
-    .grid{display:grid;gap:16px}
+    /* Cards & 4-KPI Row */
+    .grid{display:grid;gap:16px;min-width:0}
     .metrics-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-    .card{background:var(--surface);border:1px solid var(--line);border-radius:14px}
-    .metric{padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
-    .metric-top{display:flex;align-items:center;gap:10px}
+    .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;min-width:0;box-shadow:var(--shadow)}
+    .metric{padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-width:0}
+    .metric-top{display:flex;align-items:center;gap:10px;min-width:0}
     .kpi-icon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex-shrink:0}
     .kpi-icon svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
-    .kpi-amber{background:#fef3c7;color:#b45309}
-    .kpi-violet{background:var(--violet-soft);color:var(--violet)}
-    .kpi-coral{background:var(--amber-soft);color:var(--amber)}
-    .kpi-lime{background:var(--lime-soft);color:#4d7c0f}
-    .metric-label{font-size:12.5px;color:#4f5664;font-weight:550}
-    .metric-bottom{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-    .metric-value{font-size:30px;font-weight:600;letter-spacing:-.04em;line-height:1}
-    .delta-pill{font-size:11px;font-weight:650;padding:3px 8px;border-radius:999px;white-space:nowrap}
-    .delta-lime{background:var(--lime-soft);color:#3f6212}
-    .delta-violet{background:var(--violet-soft);color:var(--violet)}
-    .delta-muted{background:#f3f4f6;color:var(--muted)}
+    .kpi-amber{background:#fff7eb;color:#b45309}
+    .kpi-violet{background:#eaf2ff;color:#004aad}
+    .kpi-coral{background:#fff7eb;color:#c26d00}
+    .kpi-lime{background:#e7f6ee;color:#0f7644}
+    .metric-label{font-size:12.5px;color:#4f5664;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .metric-bottom{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .metric-value{font-size:clamp(22px,2vw,28px);font-weight:700;letter-spacing:-.03em;line-height:1;white-space:nowrap}
+    .delta-pill{font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap}
+    .delta-lime{background:var(--lime-soft);color:#0f7644}
+    .delta-violet{background:var(--violet-soft);color:#9a5800}
+    .delta-muted{background:#f1f4f9;color:var(--muted)}
     .metric-foot{font-size:11px;color:var(--muted)}
 
     /* Charts & Overview Layout */
-    .overview-grid{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);margin-top:16px}
-    .panel{padding:18px 20px}
-    .panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
-    .panel-head h2{font-size:15px;font-weight:600;margin:0;letter-spacing:-.02em}
-    .panel-head p{margin:3px 0 0;font-size:11.5px;color:var(--muted)}
+    .overview-grid{grid-template-columns:minmax(0,1.55fr) minmax(290px,1fr);margin-top:16px;align-items:start}
+    .panel{padding:18px 20px;min-width:0}
+    .panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;min-width:0}
+    .panel-head h2{font-size:15px;font-weight:700;margin:0;letter-spacing:-.015em}
+    .panel-head p{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
 
-    /* Nodus + Boston Hybrid Telemetry Chart */
-    .nodus-strip{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding-bottom:12px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
-    .nodus-stats{display:flex;gap:24px;flex-wrap:wrap}
-    .nodus-stat small{display:block;font-size:11px;color:var(--muted);margin-bottom:3px}
-    .nodus-stat strong{font-size:20px;font-weight:550;letter-spacing:-.03em;margin-right:6px}
+    /* Telemetry Chart (Strict bounds prevent bar/label/spline overlap) */
+    .nodus-strip{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;padding-bottom:14px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+    .nodus-stats{display:flex;gap:20px;flex-wrap:wrap}
+    .nodus-stat small{display:block;font-size:11px;color:var(--muted);margin-bottom:4px}
+    .nodus-stat strong{font-size:19px;font-weight:700;letter-spacing:-.02em;margin-right:6px}
     .hero-total{text-align:right}
-    .hero-total strong{display:block;font-size:38px;font-weight:450;letter-spacing:-.045em;line-height:1}
+    .hero-total strong{display:block;font-size:32px;font-weight:700;letter-spacing:-.03em;line-height:1}
     .hero-total small{font-size:11px;color:var(--muted)}
 
-    .chart-stage{position:relative;margin-top:14px}
-    .chart-wrap{position:relative;height:210px;display:flex;align-items:flex-end;gap:6px;padding:18px 4px 24px;border-bottom:1px solid var(--line-soft)}
-    .chart-svg-overlay{position:absolute;inset:12px 4px 24px 4px;width:calc(100% - 8px);height:calc(100% - 36px);pointer-events:none;overflow:visible}
+    .chart-stage{position:relative;margin-top:12px;overflow:hidden}
+    .chart-wrap{position:relative;height:218px;display:flex;align-items:flex-end;gap:5px;padding:16px 6px 28px;border-bottom:1px solid var(--line-soft)}
+    .chart-svg-overlay{position:absolute;inset:16px 6px 28px 6px;width:calc(100% - 12px);height:calc(100% - 44px);pointer-events:none;overflow:hidden;z-index:2}
     .bar-col{height:100%;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative;min-width:6px;z-index:1}
-    .bar-hatched{width:100%;min-height:4px;border-radius:4px 4px 0 0;background:repeating-linear-gradient(-45deg,#b5ddd5,#b5ddd5 3px,#ffffff 3px,#ffffff 6px);border:1px solid #d4ebe6;border-bottom:0;transition:all .15s}
+    .bar-hatched{width:100%;min-height:4px;border-radius:4px 4px 0 0;background:repeating-linear-gradient(-45deg,#d6e4ff,#d6e4ff 3px,#ffffff 3px,#ffffff 6px);border:1px solid #c5d9ff;border-bottom:0;transition:all .15s}
     .bar-col.peak .bar-hatched,.bar-col:hover .bar-hatched{background:var(--teal);border-color:var(--teal)}
-    .bar-col.has-fail .bar-hatched{border-top:3px solid var(--violet)}
-    .bar-col span{position:absolute;bottom:-20px;font-size:10px;color:#8e95a2;white-space:nowrap}
-    .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);align-items:center}
+    .bar-col.has-fail .bar-hatched{border-top:3px solid #ffa51f}
+    .bar-col span{position:absolute;bottom:-22px;font-size:10px;color:#7a8599;white-space:nowrap;pointer-events:none;line-height:1}
+    .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);align-items:center;flex-wrap:wrap}
     .legend span{display:inline-flex;align-items:center;gap:5px}
     .legend i{width:9px;height:9px;border-radius:3px;display:inline-block}
 
-    .top-key-list{display:grid;gap:12px}
-    .top-key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:12px}
-    .top-key small{color:var(--muted)}
+    .top-key-list{display:grid;gap:12px;min-width:0}
+    .top-key{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:12px;min-width:0}
+    .top-key .primary-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .top-key small{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .key-meter{grid-column:1/3;height:5px;border-radius:8px;background:#eef1f6;overflow:hidden}
-    .key-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--teal));border-radius:8px}
+    .key-meter i{display:block;height:100%;background:linear-gradient(90deg,#004aad,#ffa51f);border-radius:8px}
 
-    /* Tables (Boston clean listing style) */
-    .table-card{overflow:hidden;margin-top:16px}
+    /* Native Preference Switch Rows */
+    .pref-group{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:16px;background:#fafbfe}
+    .pref-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 16px;border-bottom:1px solid var(--line-soft);cursor:pointer}
+    .pref-row:last-child{border-bottom:0}
+    .pref-row strong{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+    .pref-row small{display:block;font-size:11.5px;color:var(--muted)}
+    .switch{position:relative;width:40px;height:22px;flex-shrink:0;display:inline-block}
+    .switch input{opacity:0;width:0;height:0;position:absolute}
+    .switch-slider{position:absolute;inset:0;background:#cfd8e6;border-radius:999px;transition:.18s ease}
+    .switch-slider::before{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(6,6,6,.25);transition:.18s ease}
+    .switch input:checked + .switch-slider{background:#004aad}
+    .switch input:checked + .switch-slider::before{transform:translateX(18px)}
+
+    /* Tables */
+    .table-card{overflow:hidden;margin-top:16px;max-width:100%}
     .table-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
     .filter-input{max-width:210px;padding:7px 11px;font-size:12px;border-radius:9px;background:#fafbfc}
-    .table-scroll{overflow:auto}
-    table{width:100%;border-collapse:collapse;min-width:660px}
-    th{text-align:left;padding:11px 16px;background:#fafbfc;color:#7a8291;font-size:11px;font-weight:600;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line);white-space:nowrap}
-    td{padding:12px 16px;border-bottom:1px solid var(--line-soft);font-size:12.5px;vertical-align:middle}
-    tr:hover td{background:#fcfcfd}
+    .table-scroll{width:100%;max-width:100%;overflow-x:auto}
+    table{width:100%;border-collapse:collapse}
+    th{text-align:left;padding:11px 14px;background:#f7f9fc;color:#68748a;font-size:11px;font-weight:600;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line);white-space:nowrap}
+    td{padding:11px 14px;border-bottom:1px solid var(--line-soft);font-size:12.5px;vertical-align:middle}
+    tr:hover td{background:#f9fbff}
     tr:last-child td{border-bottom:0}
     .primary-cell{font-weight:600;color:var(--ink)}
     .secondary-cell{color:var(--muted);font-size:11.5px;margin-top:2px}
@@ -187,7 +210,7 @@
     .empty strong{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
     .pager{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line-soft);background:#fff;font-size:12px;color:var(--muted)}
     .pager-btns{display:flex;gap:8px;align-items:center}
-    .row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+    .row-actions{display:flex;gap:6px;flex-wrap:nowrap;justify-content:flex-end;white-space:nowrap}
 
     /* Posture cards */
     .posture-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -209,8 +232,8 @@
     .toast{position:fixed;right:24px;bottom:24px;z-index:15;padding:11px 16px;border-radius:12px;background:var(--obsidian);color:#fff;box-shadow:var(--shadow);font-size:12.5px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
     .toast.show{opacity:1;transform:translateY(0)}
 
-    @media(max-width:1100px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid{grid-template-columns:1fr}.top-pills{display:none}}
-    @media(max-width:760px){.app-shell{grid-template-columns:1fr}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:12px}.sidebar .nav-label,.side-foot{display:none}.nav-list{display:flex;overflow:auto}.nav-btn{white-space:nowrap}.topbar{padding:0 14px}.content{padding:18px 14px 36px}.priv-pill{display:none}}
+    @media(max-width:1200px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid{grid-template-columns:1fr}.priv-pill{display:none}}
+    @media(max-width:860px){.app-shell{height:auto;overflow:visible;grid-template-columns:1fr}.main{height:auto;overflow:visible}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:12px}.sidebar .nav-label,.side-foot{display:none}.nav-list{display:flex;overflow-x:auto;gap:4px}.nav-btn{white-space:nowrap;width:auto}.topbar{padding:0 14px}.top-crumb{display:none}.content{padding:18px 14px 36px;overflow:visible}.hero-total{text-align:left}}
   </style>
 </head>
 <body>
@@ -254,6 +277,7 @@
           <button class="nav-btn" data-view="users">
             <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             API Users
+            <span id="pendingNavBadge" class="nav-badge hidden">0</span>
           </button>
           <button class="nav-btn" data-view="keys">
             <svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
@@ -267,30 +291,30 @@
             <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             Security &amp; Admins
           </button>
+          <button class="nav-btn" data-view="documents">
+            <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            Documents
+          </button>
+          <button class="nav-btn" data-view="platform">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            Platform Controls
+          </button>
         </nav>
       </div>
-      <div class="side-foot">Secrets are hashed at rest, optionally HMAC peppered, and enforced via SQLite WAL rate-limit buckets.</div>
+      <div class="side-foot">FeelIQ Control Plane · Supabase PostgreSQL &amp; Storage · PBKDF2-SHA256</div>
     </aside>
 
     <div class="main">
       <header class="topbar">
         <div class="top-left">
+          <div class="top-crumb"><span class="top-crumb-dot"></span><span id="topBreadcrumb">Overview</span></div>
           <div class="search-box">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input id="globalSearch" type="search" placeholder="Search users, keys, or audit events…">
-          </div>
-          <div class="top-pills">
-            <button class="top-pill active" data-view="overview">Summary</button>
-            <button class="top-pill" data-view="activity">Auditlog</button>
-            <button class="top-pill" data-view="keys">Keys</button>
-            <button class="top-pill" data-view="users">Users</button>
-            <button class="top-pill" data-view="security">Privileges</button>
+            <span class="kbd-hint">Ctrl K</span>
           </div>
         </div>
         <div class="top-actions">
-          <span class="priv-pill"><i></i>Endpoint Privileges</span>
-          <div class="avatar-chip"><span class="avatar-dot" id="adminAvatar">AD</span><span id="adminIdentity">Admin</span></div>
-          <button id="changePasswordButton" class="btn btn-soft btn-sm">Password</button>
           <button id="logoutButton" class="btn btn-plain btn-sm">Sign out</button>
         </div>
       </header>
@@ -332,8 +356,8 @@
                 <div class="hero-total"><strong id="nodusHeroCalls">0</strong><small>Last 24 hours · hourly wave &amp; volume</small></div>
               </div>
               <div class="panel-head" style="margin-top:12px;margin-bottom:4px">
-                <div><h2>Request Telemetry</h2><p>Hatched teal volume bars overlaid with smoothed request spline</p></div>
-                <div class="legend"><span><i style="background:var(--teal)"></i>Peak hour</span><span><i style="background:#b5ddd5"></i>Traffic</span><span><i style="background:var(--violet)"></i>Spline / Alerts</span></div>
+                <div><h2>Request Telemetry</h2><p>Hatched FeelIQ blue volume bars overlaid with smoothed request spline</p></div>
+                <div class="legend"><span><i style="background:#004aad"></i>Peak hour</span><span><i style="background:#d6e4ff"></i>Traffic</span><span><i style="background:#ffa51f"></i>Alerts</span></div>
               </div>
               <div class="chart-stage">
                 <div id="usageChart" class="chart-wrap"></div>
@@ -359,8 +383,8 @@
         <section id="view-users" class="view">
           <div class="view-head"><div><h1>API Users</h1><p>Create, edit, and suspend client identities that own MCP API keys.</p></div><button id="addUserButton" class="btn btn-primary">+ Add API user</button></div>
           <article class="card table-card" style="margin-top:0">
-            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Client Directory</h2><p id="usersSummary">Loading users…</p></div><div class="table-tools"><select id="userStatusFilter" class="filter-input"><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></select><input id="userFilter" class="filter-input" placeholder="Search name, email, or notes"></div></div>
-            <div class="table-scroll"><table><thead><tr><th>User</th><th>Status</th><th>Active keys</th><th>Total calls</th><th>Created</th><th></th></tr></thead><tbody id="userRows"></tbody></table></div>
+            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Client Directory</h2><p id="usersSummary">Loading users…</p></div><div class="table-tools"><select id="userApprovalFilter" class="filter-input"><option value="">All approvals</option><option value="pending">Pending approval</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select><select id="userStatusFilter" class="filter-input"><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></select><input id="userFilter" class="filter-input" placeholder="Search name, email, or notes"></div></div>
+            <div class="table-scroll"><table><thead><tr><th>User</th><th>Status &amp; Approval</th><th>Quotas</th><th>Active keys</th><th>Total calls</th><th>Created</th><th></th></tr></thead><tbody id="userRows"></tbody></table></div>
             <div id="userEmpty" class="empty hidden"><strong>No matching API users</strong>Try clearing filters or add a new user.</div>
             <div class="pager"><span id="usersPageInfo">0 total</span><div class="pager-btns"><button id="usersPrevBtn" class="btn btn-soft btn-sm" type="button">← Prev</button><button id="usersNextBtn" class="btn btn-soft btn-sm" type="button">Next →</button></div></div>
           </article>
@@ -389,7 +413,7 @@
         <section id="view-security" class="view">
           <div class="view-head"><div><h1>Security &amp; Admins</h1><p>Inspect runtime cryptographic posture, active sessions, brute-force lockouts, and admin operators.</p></div><div style="display:flex;gap:8px"><button id="logoutAllButton" class="btn btn-danger" type="button">Revoke all sessions</button><button id="addAdminButton" class="btn btn-primary" type="button">+ Add admin</button></div></div>
           <article class="card panel">
-            <div class="panel-head"><div><h2>Runtime Security &amp; Storage Posture</h2><p>Live SQLite WAL status and configured enforcement thresholds</p></div></div>
+            <div class="panel-head"><div><h2>Runtime Security &amp; Storage Posture</h2><p>Live database engine, storage backend, and configured enforcement thresholds</p></div></div>
             <div id="postureGrid" class="posture-grid"></div>
           </article>
           <div class="grid overview-grid">
@@ -408,6 +432,44 @@
             <div class="table-scroll"><table><thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Active sessions</th><th>Last login</th><th></th></tr></thead><tbody id="adminRows"></tbody></table></div>
           </article>
         </section>
+
+        <section id="view-documents" class="view">
+          <div class="view-head"><div><h1>Documents &amp; Timetables</h1><p>Moderate uploaded PDFs, inspect page counts, and remove stored datasets across database &amp; Supabase Storage.</p></div><button class="btn btn-soft" data-refresh>Refresh</button></div>
+          <article class="card table-card" style="margin-top:0">
+            <div class="panel panel-head" style="margin-bottom:0"><div><h2>Uploaded Documents</h2><p id="docsSummary">Loading documents…</p></div><div class="table-tools"><input id="docFilter" class="filter-input" placeholder="Search filename or owner email"></div></div>
+            <div class="table-scroll"><table><thead><tr><th>Filename</th><th>Owner</th><th>Pages</th><th>Timetables</th><th>Uploaded</th><th></th></tr></thead><tbody id="docRows"></tbody></table></div>
+            <div id="docEmpty" class="empty hidden"><strong>No stored documents</strong>Uploaded PDFs and images will appear here.</div>
+          </article>
+        </section>
+
+        <section id="view-platform" class="view">
+          <div class="view-head"><div><h1>Platform Controls</h1><p>Configure Developer Studio registration policy, default quotas, global rate limits, maintenance mode, and announcements.</p></div></div>
+          <article class="card panel" style="max-width:720px">
+            <form id="platformSettingsForm">
+              <div class="pref-group">
+                <label class="pref-row" for="cfgAllowSignup">
+                  <div><strong>Public Developer Signup</strong><small>Allow new developers to register accounts at /studio</small></div>
+                  <span class="switch"><input id="cfgAllowSignup" type="checkbox"><span class="switch-slider"></span></span>
+                </label>
+                <label class="pref-row" for="cfgRequireApproval">
+                  <div><strong>Require Signup Approval</strong><small>Hold newly registered developer accounts in Pending until approved by an admin</small></div>
+                  <span class="switch"><input id="cfgRequireApproval" type="checkbox"><span class="switch-slider"></span></span>
+                </label>
+                <label class="pref-row" for="cfgMaintenance">
+                  <div><strong>MCP API Maintenance Mode</strong><small>Temporarily return HTTP 503 on protected MCP tool requests while keeping Studio &amp; docs online</small></div>
+                  <span class="switch"><input id="cfgMaintenance" type="checkbox"><span class="switch-slider"></span></span>
+                </label>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">
+                <div class="field" style="margin:0"><label for="cfgMaxKeys">Default Max Keys per Studio User</label><input id="cfgMaxKeys" type="number" min="1" max="100" required></div>
+                <div class="field" style="margin:0"><label for="cfgDefaultRate">Default Key Rate Limit (req/min, 0 = off)</label><input id="cfgDefaultRate" type="number" min="0" max="10000" required></div>
+              </div>
+              <div class="field"><label for="cfgAnnouncement">Global Studio Announcement Banner (blank to hide)</label><input id="cfgAnnouncement" maxlength="500" placeholder="e.g. Semester 5 timetable index updated cleanly."></div>
+              <div id="platformSettingsError" class="error"></div>
+              <div class="modal-actions"><button class="btn btn-primary" type="submit">Save platform controls</button></div>
+            </form>
+          </article>
+        </section>
       </main>
     </div>
   </div>
@@ -415,7 +477,7 @@
   <!-- Dialogs (all IDs preserved) -->
   <dialog id="userDialog" class="modal"><form id="userForm" class="modal-inner"><div class="modal-head"><div><h2>Add API user</h2><p>Create a client account before issuing scoped MCP keys.</p></div><button type="button" class="close" data-close="userDialog">×</button></div><div class="field"><label for="userName">Name</label><input id="userName" maxlength="100" required placeholder="Research assistant"></div><div class="field"><label for="userEmail">Email</label><input id="userEmail" type="email" maxlength="254" required placeholder="person@example.com"></div><div class="field"><label for="userNotes">Notes (optional)</label><textarea id="userNotes" rows="3" maxlength="500" placeholder="Team, purpose, or owner details"></textarea></div><div id="userFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="userDialog">Cancel</button><button class="btn btn-primary" type="submit">Create user</button></div></form></dialog>
 
-  <dialog id="editUserDialog" class="modal"><form id="editUserForm" class="modal-inner"><div class="modal-head"><div><h2>Edit API user</h2><p>Update display name or operational notes.</p></div><button type="button" class="close" data-close="editUserDialog">×</button></div><input id="editUserId" type="hidden"><div class="field"><label for="editUserName">Name</label><input id="editUserName" maxlength="100" required></div><div class="field"><label for="editUserNotes">Notes</label><textarea id="editUserNotes" rows="3" maxlength="500"></textarea></div><div id="editUserFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="editUserDialog">Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
+  <dialog id="editUserDialog" class="modal"><form id="editUserForm" class="modal-inner"><div class="modal-head"><div><h2>Edit API user</h2><p>Update profile details, approval state, and per-user Studio quotas.</p></div><button type="button" class="close" data-close="editUserDialog">×</button></div><input id="editUserId" type="hidden"><div class="field"><label for="editUserName">Name</label><input id="editUserName" maxlength="100" required></div><div class="field"><label for="editUserNotes">Notes</label><textarea id="editUserNotes" rows="2" maxlength="500"></textarea></div><div class="field"><label for="editUserMaxKeys">Max Active API Keys (blank = platform default)</label><input id="editUserMaxKeys" type="number" min="1" max="100" placeholder="Platform default"></div><div class="field"><label for="editUserMaxRate">Max Per-Key Rate Limit req/min (blank = platform default)</label><input id="editUserMaxRate" type="number" min="1" max="10000" placeholder="Platform default"></div><div id="editUserFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="editUserDialog">Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div></form></dialog>
 
   <dialog id="keyDialog" class="modal"><form id="keyForm" class="modal-inner"><div class="modal-head"><div><h2>Generate MCP key</h2><p>Keys inherit the selected user's active or suspended state.</p></div><button type="button" class="close" data-close="keyDialog">×</button></div><div class="field"><label for="keyUser">API user</label><select id="keyUser" required></select></div><div class="field"><label for="keyName">Key label</label><input id="keyName" maxlength="100" required placeholder="Production MCP client"></div><div class="field"><label for="keyScope">Scope</label><select id="keyScope"><option value="approve" selected>Full access (read, extract &amp; approve)</option><option value="extract">Extract &amp; upload (read + extract)</option><option value="read">Read only (queries &amp; export)</option></select></div><div class="field"><label for="keyRateLimit">Rate limit / min (optional)</label><input id="keyRateLimit" type="number" min="1" max="10000" placeholder="Server default"></div><div class="field"><label for="keyCidrs">Allowed CIDRs / IPs (optional)</label><input id="keyCidrs" maxlength="1000" placeholder="e.g. 127.0.0.1/32, 10.0.0.0/8"></div><div class="field"><label for="keyExpiry">Expiration</label><select id="keyExpiry"><option value="">Never expires</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></select></div><div id="keyFormError" class="error"></div><div class="modal-actions"><button type="button" class="btn btn-soft" data-close="keyDialog">Cancel</button><button class="btn btn-primary" type="submit">Generate key</button></div></form></dialog>
 
@@ -443,7 +505,7 @@
         users: [], usersTotal: 0, usersOffset: 0,
         keys: [], keysTotal: 0, keysOffset: 0,
         activities: [], activityTotal: 0, activityOffset: 0,
-        sessions: [], lockouts: [], admins: [], systemStatus: null,
+        sessions: [], lockouts: [], admins: [], documents: [], docsTotal: 0, platformSettings: null, systemStatus: null,
       };
       const byId = id => document.getElementById(id);
       const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
@@ -498,9 +560,29 @@
         if (resetPage) state.usersOffset = 0;
         const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(state.usersOffset), q: byId("userFilter").value.trim() });
         const st = byId("userStatusFilter").value; if (st) params.set("status", st);
+        const ap = byId("userApprovalFilter").value; if (ap) params.set("approval_status", ap);
         const res = await api(`/admin/users?${params}`);
         state.users = res.users; state.usersTotal = res.total;
         renderUsers();
+      }
+
+      async function loadDocuments() {
+        const params = new URLSearchParams({ limit: "100", offset: "0", q: byId("docFilter").value.trim() });
+        const res = await api(`/admin/documents?${params}`);
+        state.documents = res.documents || []; state.docsTotal = res.total || 0;
+        renderDocuments();
+      }
+
+      async function loadPlatformSettings() {
+        const res = await api("/admin/platform/settings");
+        const cfg = res.settings || {};
+        state.platformSettings = cfg;
+        byId("cfgAllowSignup").checked = cfg.allow_public_signup !== false;
+        byId("cfgRequireApproval").checked = Boolean(cfg.require_signup_approval);
+        byId("cfgMaintenance").checked = Boolean(cfg.maintenance_mode);
+        byId("cfgMaxKeys").value = cfg.default_user_max_keys ?? 5;
+        byId("cfgDefaultRate").value = cfg.default_rate_limit_per_min ?? 120;
+        byId("cfgAnnouncement").value = cfg.platform_announcement || "";
       }
 
       async function loadKeys(resetPage = false) {
@@ -534,11 +616,8 @@
       async function loadAll() {
         const [me, metrics] = await Promise.all([api("/admin/me"), api("/admin/metrics")]);
         state.me = me; state.metrics = metrics;
-        const label = me.display_name || me.email;
-        byId("adminIdentity").textContent = `${label}`;
-        byId("adminAvatar").textContent = label.slice(0, 2).toUpperCase();
         renderMetrics();
-        await Promise.all([loadUsers(), loadKeys(), loadUsage(), loadSecurity()]);
+        await Promise.all([loadUsers(), loadKeys(), loadUsage(), loadSecurity(), loadDocuments(), loadPlatformSettings()]);
       }
 
       function renderMetrics() {
@@ -550,6 +629,10 @@
 
         byId("metricUsers").textContent = m.active_users ?? 0;
         byId("metricUsersFoot").textContent = `${m.total_users ?? 0} total`;
+        const pendingCount = Number(m.pending_users ?? 0);
+        const pendingBadge = byId("pendingNavBadge");
+        pendingBadge.textContent = pendingCount;
+        pendingBadge.classList.toggle("hidden", pendingCount <= 0);
         byId("metricKeys").textContent = m.active_keys ?? 0;
         byId("metricKeysFoot").textContent = `${m.expiring_soon_keys ?? 0} exp soon`;
         byId("metricCalls").textContent = calls;
@@ -596,9 +679,7 @@
           const cx = ((px + x) / 2).toFixed(1);
           pathD += ` C ${cx} ${py.toFixed(1)}, ${cx} ${y.toFixed(1)}, ${x.toFixed(1)} ${y.toFixed(1)}`;
         });
-        const failMarkers = pts.filter(([_x, _y, s]) => s.failed > 0).map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="#7c3aed" stroke="#fff" stroke-width="2"/>`).join("");
-        const peakDot = slots[peakIdx].calls > 0 ? `<circle cx="${pts[peakIdx][0].toFixed(1)}" cy="${pts[peakIdx][1].toFixed(1)}" r="5" fill="#111318" stroke="#fff" stroke-width="2"/>` : "";
-        const svgOverlay = `<svg class="chart-svg-overlay" viewBox="0 0 1000 170" preserveAspectRatio="none"><path d="${pathD}" fill="none" stroke="#7c3aed" stroke-width="2.2" opacity=".82"/>${failMarkers}${peakDot}</svg>`;
+        const svgOverlay = `<svg class="chart-svg-overlay" viewBox="0 0 1000 170" preserveAspectRatio="none"><path d="${pathD}" fill="none" stroke="#004aad" stroke-width="2.2" vector-effect="non-scaling-stroke" opacity=".88"/></svg>`;
         chart.innerHTML = svgOverlay + barsHtml;
 
         const tops = m.top_keys || [], topMax = Math.max(1, ...tops.map(x => x.calls_24h));
@@ -610,9 +691,21 @@
 
       function renderUsers() {
         byId("usersSummary").textContent = `${state.usersTotal} account(s) matching filters`;
-        byId("userRows").innerHTML = state.users.map(u => `<tr><td><div class="primary-cell">${escapeHtml(u.name)}</div><div class="secondary-cell">${escapeHtml(u.email)}${u.notes ? ` · ${escapeHtml(u.notes)}` : ""}</div></td><td><span class="badge ${u.is_active ? "" : "suspended"}">${u.is_active ? "Active" : "Suspended"}</span></td><td>${u.active_key_count}</td><td>${u.total_calls}</td><td>${escapeHtml(dateText(u.created_at))}</td><td><div class="row-actions"><button class="btn btn-soft btn-sm" data-edit-user="${escapeHtml(u.id)}">Edit</button><button class="btn btn-sm ${u.is_active ? "btn-danger" : "btn-soft"}" data-toggle-user="${escapeHtml(u.id)}" data-active="${u.is_active}">${u.is_active ? "Suspend" : "Activate"}</button></div></td></tr>`).join("");
+        byId("userRows").innerHTML = state.users.map(u => {
+          const ap = u.approval_status || "approved";
+          const apBadge = ap === "pending" ? `<span class="badge expiring">Pending</span>` : ap === "rejected" ? `<span class="badge failed">Rejected</span>` : `<span class="badge scope-pill">Approved</span>`;
+          const quotaText = `${u.max_keys ?? "Default"} keys · ${u.max_rate_limit_per_min ?? "Default"}/m`;
+          const approveBtns = ap === "pending" ? `<button class="btn btn-primary btn-sm" data-approve-user="${escapeHtml(u.id)}">Approve</button><button class="btn btn-danger btn-sm" data-reject-user="${escapeHtml(u.id)}">Reject</button>` : "";
+          return `<tr><td><div class="primary-cell">${escapeHtml(u.name)}</div><div class="secondary-cell">${escapeHtml(u.email)}${u.notes ? ` · ${escapeHtml(u.notes)}` : ""}</div></td><td><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge ${u.is_active ? "" : "suspended"}">${u.is_active ? "Active" : "Suspended"}</span>${apBadge}</div></td><td class="mono">${escapeHtml(quotaText)}</td><td>${u.active_key_count}</td><td>${u.total_calls}</td><td>${escapeHtml(dateText(u.created_at))}</td><td><div class="row-actions">${approveBtns}<button class="btn btn-soft btn-sm" data-edit-user="${escapeHtml(u.id)}">Edit</button><button class="btn btn-sm ${u.is_active ? "btn-danger" : "btn-soft"}" data-toggle-user="${escapeHtml(u.id)}" data-active="${u.is_active}">${u.is_active ? "Suspend" : "Activate"}</button></div></td></tr>`;
+        }).join("");
         byId("userEmpty").classList.toggle("hidden", state.users.length > 0);
         updatePager("usersPageInfo", "usersPrevBtn", "usersNextBtn", state.usersOffset, state.users.length, state.usersTotal);
+      }
+
+      function renderDocuments() {
+        byId("docsSummary").textContent = `${state.docsTotal} document(s) stored`;
+        byId("docRows").innerHTML = state.documents.map(d => `<tr><td><div class="primary-cell">${escapeHtml(d.filename)}</div><div class="secondary-cell mono">${escapeHtml(d.id)}</div></td><td>${escapeHtml(d.owner_email || d.owner_name || "System / Unassigned")}</td><td>${d.page_count}</td><td>${d.timetable_count ?? 0}</td><td>${escapeHtml(dateText(d.uploaded_at))}</td><td><div class="row-actions"><button class="btn btn-danger btn-sm" data-delete-doc="${escapeHtml(d.id)}">Delete</button></div></td></tr>`).join("");
+        byId("docEmpty").classList.toggle("hidden", state.documents.length > 0);
       }
 
       function keyStatus(k) { if (k.status === "revoked") return ["Revoked", "revoked"]; if (k.expires_at && new Date(k.expires_at) <= new Date()) return ["Expired", "expiring"]; return ["Active", ""]; }
@@ -623,8 +716,8 @@
           const rateText = k.rate_limit_per_min ? `${k.rate_limit_per_min}/min` : "Default";
           const cidrText = k.allowed_cidrs ? escapeHtml(k.allowed_cidrs) : "Any IP";
           const actions = k.status === "active"
-            ? `<div class="row-actions"><button class="btn btn-soft btn-sm" data-edit-key="${escapeHtml(k.id)}">Edit</button><button class="btn btn-soft btn-sm" data-rotate-key="${escapeHtml(k.id)}">Rotate</button><button class="btn btn-danger btn-sm" data-revoke-key="${escapeHtml(k.id)}">Revoke</button></div>`
-            : "";
+            ? `<div class="row-actions"><button class="btn btn-soft btn-sm" data-edit-key="${escapeHtml(k.id)}">Edit</button><button class="btn btn-soft btn-sm" data-rotate-key="${escapeHtml(k.id)}">Rotate</button><button class="btn btn-soft btn-sm" data-revoke-key="${escapeHtml(k.id)}">Revoke</button><button class="btn btn-danger btn-sm" data-delete-key="${escapeHtml(k.id)}">Delete</button></div>`
+            : `<div class="row-actions"><button class="btn btn-danger btn-sm" data-delete-key="${escapeHtml(k.id)}">Delete</button></div>`;
           return `<tr><td><div class="primary-cell">${escapeHtml(k.name)}</div><div class="secondary-cell mono">${escapeHtml(k.key_prefix)}••••••</div></td><td><div>${escapeHtml(k.user_name)}</div><div class="secondary-cell">${escapeHtml(k.user_email)}</div></td><td><span class="badge scope-pill">${escapeHtml(k.scope || "approve")}</span></td><td><div>${escapeHtml(rateText)}</div><div class="secondary-cell mono">${cidrText}</div></td><td><span class="badge ${cls}">${label}</span></td><td>${k.usage_count}</td><td>${escapeHtml(dateText(k.last_used_at))}</td><td>${escapeHtml(dateText(k.expires_at))}</td><td>${actions}</td></tr>`;
         }).join("");
         byId("keyEmpty").classList.toggle("hidden", state.keys.length > 0);
@@ -644,13 +737,14 @@
       function renderSecurity() {
         const s = state.systemStatus || { database: {}, security: {} };
         const posture = [
-          ["SQLite journal mode", String(s.database.journal_mode || "-").toUpperCase()],
+          ["Database engine", `${String(s.database.backend || "sqlite").toUpperCase()} (${String(s.database.journal_mode || "-").toUpperCase()})`],
+          ["Storage backend", String(s.database.storage_backend || "local").toUpperCase()],
           ["Applied migrations", s.database.migrations_applied ?? "-"],
+          ["Pending Studio signups", s.database.pending_users ?? 0],
           ["API key peppering", s.security.pepper_enabled ? "Enabled (HMAC-SHA256)" : "Unpeppered SHA-256"],
           ["Auth cache TTL", `${s.security.auth_cache_ttl_seconds ?? 0}s (auto-invalidated)`],
           ["Password hash rounds", `${s.security.password_pbkdf2_rounds ?? 600000} PBKDF2-SHA256`],
           ["Login lockout policy", `${s.security.admin_login_max_attempts} tries / ${s.security.admin_login_lockout_minutes} min`],
-          ["Proxy headers trusted", s.security.trust_proxy_headers ? "Yes (X-Forwarded-For)" : "No (Direct socket IP)"],
           ["Schedule corpus", `${s.database.documents ?? 0} docs · ${s.database.timetables ?? 0} tables · ${s.database.schedule_slots ?? 0} slots`],
         ];
         byId("postureGrid").innerHTML = posture.map(([label, val]) => `<div class="posture-item"><small>${escapeHtml(label)}</small><strong>${escapeHtml(val)}</strong></div>`).join("");
@@ -670,10 +764,24 @@
       function closeDialog(id) { byId(id).close(); }
       function switchView(name) {
         state.currentView = name;
-        document.querySelectorAll(".nav-btn, .top-pill").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+        const titles = { overview: "Overview", users: "API Users", keys: "MCP API Keys", activity: "Auditlog Overview", documents: "Documents & Timetables", platform: "Platform Controls", security: "Security & Admins" };
+        const label = titles[name] || "Overview";
+        document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
         document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${name}`));
-        byId("sectionTitle").textContent = { overview: "Overview", users: "API Users", keys: "MCP API Keys", activity: "Auditlog Overview", security: "Security & Admins" }[name] || "Overview";
+        byId("sectionTitle").textContent = label;
+        byId("topBreadcrumb").textContent = label;
+        const scroller = document.querySelector(".content");
+        if (scroller) scroller.scrollTop = 0;
       }
+
+      window.addEventListener("keydown", e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          const inp = byId("globalSearch");
+          if (inp && !byId("appView").classList.contains("hidden")) {
+            e.preventDefault(); inp.focus(); inp.select();
+          }
+        }
+      });
 
       document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => switchView(button.dataset.view)));
       document.querySelectorAll("[data-refresh]").forEach(button => button.addEventListener("click", () => loadAll().then(() => showToast("Dashboard refreshed")).catch(e => showToast(e.message))));
@@ -703,6 +811,8 @@
 
       byId("userFilter").addEventListener("input", debounce(() => loadUsers(true)));
       byId("userStatusFilter").addEventListener("change", () => loadUsers(true));
+      byId("userApprovalFilter").addEventListener("change", () => loadUsers(true));
+      byId("docFilter").addEventListener("input", debounce(() => loadDocuments()));
       byId("usersPrevBtn").addEventListener("click", () => { state.usersOffset = Math.max(0, state.usersOffset - PAGE_SIZE); loadUsers(); });
       byId("usersNextBtn").addEventListener("click", () => { state.usersOffset += PAGE_SIZE; loadUsers(); });
 
@@ -743,16 +853,29 @@
       });
 
       byId("userRows").addEventListener("click", async e => {
+        const approveBtn = e.target.closest("[data-approve-user]");
+        if (approveBtn) {
+          try { await api(`/admin/users/${encodeURIComponent(approveBtn.dataset.approveUser)}/approve`, { method: "POST" }); await loadAll(); showToast("Developer approved"); } catch (error) { showToast(error.message); }
+          return;
+        }
+        const rejectBtn = e.target.closest("[data-reject-user]");
+        if (rejectBtn) {
+          if (!confirm("Reject this developer signup and revoke access?")) return;
+          try { await api(`/admin/users/${encodeURIComponent(rejectBtn.dataset.rejectUser)}/reject`, { method: "POST" }); await loadAll(); showToast("Developer rejected"); } catch (error) { showToast(error.message); }
+          return;
+        }
         const editBtn = e.target.closest("[data-edit-user]");
         if (editBtn) {
           const u = state.users.find(item => item.id === editBtn.dataset.editUser);
           if (!u) return;
-          byId("editUserId").value = u.id; byId("editUserName").value = u.name; byId("editUserNotes").value = u.notes || ""; byId("editUserFormError").textContent = "";
+          byId("editUserId").value = u.id; byId("editUserName").value = u.name; byId("editUserNotes").value = u.notes || "";
+          byId("editUserMaxKeys").value = u.max_keys ?? ""; byId("editUserMaxRate").value = u.max_rate_limit_per_min ?? "";
+          byId("editUserFormError").textContent = "";
           openDialog("editUserDialog"); return;
         }
         const button = e.target.closest("[data-toggle-user]");
         if (!button) return;
-        const active = button.dataset.active === "1", action = active ? "suspend" : "activate";
+        const active = button.dataset.active === "1" || button.dataset.active === "true", action = active ? "suspend" : "activate";
         if (!confirm(`Are you sure you want to ${action} this API user?${active ? " Their active keys will stop working immediately." : ""}`)) return;
         try {
           await api(`/admin/users/${encodeURIComponent(button.dataset.toggleUser)}`, { method: "PATCH", body: JSON.stringify({ is_active: !active }) });
@@ -762,10 +885,45 @@
 
       byId("editUserForm").addEventListener("submit", async e => {
         e.preventDefault(); byId("editUserFormError").textContent = "";
+        const mk = byId("editUserMaxKeys").value.trim(), mr = byId("editUserMaxRate").value.trim();
         try {
-          await api(`/admin/users/${encodeURIComponent(byId("editUserId").value)}`, { method: "PATCH", body: JSON.stringify({ name: byId("editUserName").value, notes: byId("editUserNotes").value }) });
+          await api(`/admin/users/${encodeURIComponent(byId("editUserId").value)}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              name: byId("editUserName").value,
+              notes: byId("editUserNotes").value,
+              max_keys: mk ? Number(mk) : null,
+              max_rate_limit_per_min: mr ? Number(mr) : null,
+              clear_quotas: !mk && !mr,
+            }),
+          });
           closeDialog("editUserDialog"); await loadAll(); showToast("API user updated");
         } catch (error) { byId("editUserFormError").textContent = error.message; }
+      });
+
+      byId("docRows").addEventListener("click", async e => {
+        const btn = e.target.closest("[data-delete-doc]");
+        if (!btn) return;
+        if (!confirm("Delete this uploaded document, all its pages/timetables, and Storage objects permanently?")) return;
+        try { await api(`/admin/documents/${encodeURIComponent(btn.dataset.deleteDoc)}`, { method: "DELETE" }); await loadAll(); showToast("Document removed"); } catch (error) { showToast(error.message); }
+      });
+
+      byId("platformSettingsForm").addEventListener("submit", async e => {
+        e.preventDefault(); byId("platformSettingsError").textContent = "";
+        try {
+          await api("/admin/platform/settings", {
+            method: "PUT",
+            body: JSON.stringify({
+              allow_public_signup: byId("cfgAllowSignup").checked,
+              require_signup_approval: byId("cfgRequireApproval").checked,
+              maintenance_mode: byId("cfgMaintenance").checked,
+              default_user_max_keys: Number(byId("cfgMaxKeys").value),
+              default_rate_limit_per_min: Number(byId("cfgDefaultRate").value),
+              platform_announcement: byId("cfgAnnouncement").value.trim(),
+            }),
+          });
+          await loadPlatformSettings(); showToast("Platform settings saved");
+        } catch (error) { byId("platformSettingsError").textContent = error.message; }
       });
 
       byId("addKeyButton").addEventListener("click", async () => {
@@ -798,10 +956,16 @@
           byId("rotateKeyId").value = rotateBtn.dataset.rotateKey; byId("rotateKeyName").value = ""; byId("rotateGraceMinutes").value = "0"; byId("rotateKeyFormError").textContent = "";
           openDialog("rotateKeyDialog"); return;
         }
-        const button = e.target.closest("[data-revoke-key]");
-        if (!button) return;
-        if (!confirm("Revoke this key now? MCP clients using it will lose access immediately.")) return;
-        try { await api(`/admin/keys/${encodeURIComponent(button.dataset.revokeKey)}/revoke`, { method: "POST" }); await loadAll(); showToast("API key revoked"); } catch (error) { showToast(error.message); }
+        const revokeBtn = e.target.closest("[data-revoke-key]");
+        if (revokeBtn) {
+          if (!confirm("Revoke this key now? MCP clients using it will lose access immediately.")) return;
+          try { await api(`/admin/keys/${encodeURIComponent(revokeBtn.dataset.revokeKey)}/revoke`, { method: "POST" }); await loadAll(); showToast("API key revoked"); } catch (error) { showToast(error.message); }
+          return;
+        }
+        const delBtn = e.target.closest("[data-delete-key]");
+        if (!delBtn) return;
+        if (!confirm("Permanently delete this API key? This cannot be undone.")) return;
+        try { await api(`/admin/keys/${encodeURIComponent(delBtn.dataset.deleteKey)}`, { method: "DELETE" }); await loadAll(); showToast("API key deleted"); } catch (error) { showToast(error.message); }
       });
 
       byId("editKeyForm").addEventListener("submit", async e => {
@@ -847,7 +1011,7 @@
       byId("adminRows").addEventListener("click", async e => {
         const btn = e.target.closest("[data-toggle-admin]");
         if (!btn) return;
-        const active = btn.dataset.active === "1";
+        const active = btn.dataset.active === "1" || btn.dataset.active === "true";
         try { await api(`/admin/admins/${encodeURIComponent(btn.dataset.toggleAdmin)}`, { method: "PATCH", body: JSON.stringify({ is_active: !active }) }); await loadAll(); showToast(`Admin ${active ? "disabled" : "enabled"}`); } catch (error) { showToast(error.message); }
       });
 
@@ -864,7 +1028,6 @@
       byId("keyTestDialog").addEventListener("close", () => { byId("keyToTest").value = ""; byId("keyTestResult").classList.add("hidden"); byId("keyTestError").textContent = ""; });
       byId("copyKeyButton").addEventListener("click", async () => { try { await navigator.clipboard.writeText(byId("createdSecret").value); showToast("API key copied"); } catch { byId("createdSecret").select(); document.execCommand("copy"); showToast("API key copied"); } });
       byId("secretDialog").addEventListener("close", () => { byId("createdSecret").value = ""; });
-      byId("changePasswordButton").addEventListener("click", () => { byId("passwordFormError").textContent = ""; openDialog("passwordDialog"); });
       byId("passwordForm").addEventListener("submit", async e => {
         e.preventDefault(); byId("passwordFormError").textContent = "";
         try {

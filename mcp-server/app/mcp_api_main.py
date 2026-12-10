@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp.exceptions import ToolError
 
@@ -18,6 +18,7 @@ from .admin_security import (
     current_mcp_key_id,
     current_mcp_key_scope,
     enforce_mcp_bearer_auth,
+    get_platform_settings,
 )
 from .config import CORS_ALLOWED_ORIGINS
 from .database import initialize_database
@@ -26,6 +27,7 @@ from .document_api import get_page_image as backend_get_page_image
 from .mcp_openapi import build_openapi_schema, tool_result_payload
 from .mcp_server import mcp, mcp_http_app
 from .ollama_client import ollama_status
+from .studio_api import router as studio_router
 
 
 @asynccontextmanager
@@ -66,6 +68,11 @@ async def require_mcp_api_key(request, call_next):
         or path.startswith("/mcp/tools/")
         or path.startswith("/api/pages/")
     )
+    if protected and get_platform_settings().get("maintenance_mode"):
+        return JSONResponse(
+            {"detail": "The MCP API is temporarily in maintenance mode. Please try again later."},
+            status_code=503,
+        )
     return await enforce_mcp_bearer_auth(
         request,
         call_next,
@@ -120,6 +127,13 @@ async def mcp_documentation() -> HTMLResponse:
     return HTMLResponse(page)
 
 
+@app.get("/studio", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/studio/login", response_class=HTMLResponse, include_in_schema=False)
+async def studio_portal() -> HTMLResponse:
+    page = Path(__file__).with_name("studio.html").read_text(encoding="utf-8")
+    return HTMLResponse(page)
+
+
 @app.get("/openapi.json", summary="OpenAPI description of the MCP tools", include_in_schema=False)
 async def openapi_document(request: Request) -> JSONResponse:
     document = await build_openapi_schema(mcp, str(request.base_url).rstrip("/"))
@@ -143,15 +157,17 @@ async def invoke_mcp_tool(
 
 
 @app.get("/api/pages/{page_id}/image", include_in_schema=False)
-async def page_image_endpoint(page_id: str) -> FileResponse:
+async def page_image_endpoint(page_id: str) -> Response:
     return await backend_get_page_image(page_id)
 
 
 @app.get("/api/pages/{page_id}/crop", include_in_schema=False)
-async def page_crop_endpoint(page_id: str) -> FileResponse:
+async def page_crop_endpoint(page_id: str) -> Response:
     return await backend_get_page_crop(page_id)
 
 
+for _studio_route in studio_router.routes:
+    app.router.routes.append(_studio_route)
 app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("assets")), name="assets")
 
 # FastMCP owns the /mcp route within this mounted application.

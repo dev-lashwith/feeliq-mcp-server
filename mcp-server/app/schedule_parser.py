@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from .database import database
+from .database import database, parse_json_field
 
 
 _DAYS: dict[str, tuple[str, int]] = {
@@ -419,36 +419,36 @@ def sync_timetable_schedule(timetable_id: str) -> int:
     """Rebuild normalized schedule_slots rows for one timetable from its latest version + page extraction."""
     with database() as connection:
         tt = connection.execute(
-            "SELECT id, metadata_json FROM timetables WHERE id = ?", (timetable_id,)
+            "SELECT id, metadata_json FROM core.timetables WHERE id = %s", (timetable_id,)
         ).fetchone()
         if not tt:
             return 0
         latest = connection.execute(
-            "SELECT version_number, verification_status, table_json FROM timetable_versions WHERE timetable_id = ? ORDER BY version_number DESC LIMIT 1",
+            "SELECT version_number, verification_status, table_json FROM core.timetable_versions WHERE timetable_id = %s ORDER BY version_number DESC LIMIT 1",
             (timetable_id,),
         ).fetchone()
-        connection.execute("DELETE FROM schedule_slots WHERE timetable_id = ?", (timetable_id,))
+        connection.execute("DELETE FROM schedule.schedule_slots WHERE timetable_id = %s", (timetable_id,))
         if not latest:
             return 0
         extraction_row = connection.execute(
-            "SELECT extraction_json FROM page_extractions WHERE timetable_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT extraction_json FROM core.page_extractions WHERE timetable_id = %s ORDER BY id DESC LIMIT 1",
             (timetable_id,),
         ).fetchone()
-        metadata = json.loads(tt["metadata_json"])
-        table = json.loads(latest["table_json"])
-        extraction_data = json.loads(extraction_row["extraction_json"]) if extraction_row else None
+        metadata = parse_json_field(tt["metadata_json"], {})
+        table = parse_json_field(latest["table_json"], {})
+        extraction_data = parse_json_field(extraction_row["extraction_json"]) if extraction_row else None
 
         parsed = parse_timetable_slots(table, metadata, extraction_data)
         for slot in parsed:
             connection.execute(
-                """INSERT INTO schedule_slots(
+                """INSERT INTO schedule.schedule_slots(
                        timetable_id, version_number, verification_status,
                        day_of_week, day_order, slot_label, start_time, end_time,
                        start_minutes, end_minutes, is_break, raw_text,
                        subject_text, subject_code, faculty_name, faculty_abbr,
                        room, batch, class_name, stream, section, semester, academic_session,
                        row_index, col_index
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (
                     timetable_id,
                     latest["version_number"],
@@ -460,7 +460,7 @@ def sync_timetable_schedule(timetable_id: str) -> int:
                     slot["end_time"],
                     slot["start_minutes"],
                     slot["end_minutes"],
-                    slot["is_break"],
+                    bool(slot["is_break"]),
                     slot["raw_text"],
                     slot["subject_text"],
                     slot["subject_code"],
