@@ -1,15 +1,75 @@
+x-shared-env: &shared-env
+  TIMETABLE_STORAGE_DIR: /data
+  DATABASE_URL: ${DATABASE_URL:-}
+  DB_POOL_MIN: ${DB_POOL_MIN:-1}
+  DB_POOL_MAX: ${DB_POOL_MAX:-10}
+  SUPABASE_URL: ${SUPABASE_URL:-}
+  SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+  SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+  SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-timetable-files}
+  MCP_KEY_PEPPER: ${MCP_KEY_PEPPER:-}
+  AUTH_CACHE_TTL_SECONDS: ${AUTH_CACHE_TTL_SECONDS:-15}
+  MCP_RATE_LIMIT_PER_MIN: ${MCP_RATE_LIMIT_PER_MIN:-120}
+  USER_SESSION_TTL_HOURS: ${USER_SESSION_TTL_HOURS:-168}
+  TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+  ADMIN_LOGIN_MAX_ATTEMPTS: ${ADMIN_LOGIN_MAX_ATTEMPTS:-5}
+  ADMIN_LOGIN_LOCKOUT_MINUTES: ${ADMIN_LOGIN_LOCKOUT_MINUTES:-15}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+
 services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  ollama-init:
+    image: ollama/ollama:latest
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-minicpm-v4.6:latest}
+    entrypoint: ["/bin/sh", "-lc"]
+    command:
+      - >
+        echo "Ensuring Ollama model $$OLLAMA_MODEL is installed..." &&
+        ollama pull "$$OLLAMA_MODEL"
+
   mcp-api:
     build:
       context: ./mcp-server
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      ollama:
+        condition: service_healthy
     environment:
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      <<: *shared-env
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-minicpm-v4.6:latest}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
+      OLLAMA_CONCURRENCY: ${OLLAMA_CONCURRENCY:-4}
       PDF_RENDER_DPI: ${PDF_RENDER_DPI:-200}
       MAX_PDF_PAGES: ${MAX_PDF_PAGES:-100}
-      TIMETABLE_STORAGE_DIR: /data
     volumes:
       - timetable-data:/data
     ports:
@@ -27,7 +87,7 @@ services:
     command: ["uvicorn", "app.admin_main:app", "--host", "0.0.0.0", "--port", "8001"]
     restart: unless-stopped
     environment:
-      TIMETABLE_STORAGE_DIR: /data
+      <<: *shared-env
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
     volumes:
@@ -38,11 +98,12 @@ services:
     ports:
       - "127.0.0.1:${ADMIN_PORT:-8001}:8001"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/admin/bootstrap-status', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/admin/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
 
 volumes:
+  ollama-data:
   timetable-data:

@@ -118,26 +118,27 @@ Open `http://localhost:8001` to sign in, approve pending developer signups, conf
 
 ## Run with Docker Compose
 
-From the project root in PowerShell:
+From the project root in PowerShell (runs `ollama`, automatic model pull via `ollama-init`, `mcp-api`, and `admin-api` completely inside Docker):
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env and set ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD (>= 12 chars),
 # and optional DATABASE_URL / SUPABASE_URL / SUPABASE_SECRET_KEY
-ollama pull minicpm-v4.6:latest
 docker compose up --build -d
 ```
 
 Useful Compose commands:
 
 ```powershell
+docker compose logs -f ollama-init   # monitor first-boot minicpm-v4.6:latest download
 docker compose logs -f mcp-api
 docker compose logs -f admin-api
 docker compose down
 ```
 
-- Compose binds `mcp-api` (`8000`) and `admin-api` (`8001`) to `127.0.0.1` by default. Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `mcp-api` on your local network (place behind an HTTPS reverse proxy on untrusted networks; keep `admin-api` local).
-- Local fallback files and SQLite data persist inside the `timetable-data` Docker volume.
+- On first startup, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume so it persists across restarts and rebuilds (no host Ollama install required).
+- Compose binds `ollama` (`11434`), `mcp-api` (`8000`), and `admin-api` (`8001`) to `127.0.0.1` by default. Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `mcp-api` on your local network (place behind an HTTPS reverse proxy on untrusted networks; keep `admin-api` local).
+- Local fallback files and SQLite data persist inside the `timetable-data` Docker volume, and Ollama weights persist inside `ollama-data`.
 
 ---
 
