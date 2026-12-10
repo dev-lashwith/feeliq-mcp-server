@@ -35,8 +35,8 @@
       --surface-blue: #eaf2ff;
       --border-soft: #e2e8f2;
       --ink: #060606;
-      --muted: rgba(6, 6, 6, 0.66);
-      --muted-soft: rgba(6, 6, 6, 0.48);
+      --muted: rgba(6, 6, 6, 0.72);
+      --muted-soft: rgba(6, 6, 6, 0.62);
       --line: rgba(6, 6, 6, 0.1);
       --line-strong: rgba(6, 6, 6, 0.18);
 
@@ -446,7 +446,8 @@
       right: 0;
       background: var(--feeliq-white);
       border-bottom: 1px solid var(--line);
-      padding: 8px var(--gutter-flow) 28px;
+      box-shadow: 0 22px 48px -18px rgba(6, 6, 6, 0.18);
+      padding: 8px var(--gutter-flow) 24px;
     }
 
     .nav-wrap[data-open] .nav-panel {
@@ -456,16 +457,33 @@
     .nav-mobile-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 0;
     }
 
     .nav-mobile-item {
       display: flex;
       align-items: center;
-      min-height: 46px;
-      font-size: 18px;
+      min-height: 48px;
+      padding: 10px 4px;
+      font-size: 17px;
       font-weight: 600;
       color: var(--feeliq-black);
+      border-bottom: 1px solid var(--border-soft);
+      transition: color 0.2s ease, padding-left 0.2s ease;
+    }
+
+    .nav-mobile-list li:last-child .nav-mobile-item {
+      border-bottom: 0;
+    }
+
+    .nav-mobile-item:hover {
+      color: var(--feeliq-blue);
+      padding-left: 8px;
+    }
+
+    .nav-menu-btn:hover {
+      border-color: var(--feeliq-blue);
+      background: var(--surface-blue);
     }
 
     @media (max-width: 1099.98px) {
@@ -488,6 +506,22 @@
 
       .nav-menu-btn {
         display: grid;
+      }
+    }
+
+    @media (max-width: 479.98px) {
+      .nav-container .feeliq-lockup img {
+        height: 34px !important;
+      }
+
+      .nav-actions {
+        gap: 8px;
+      }
+
+      .nav-actions .btn-md {
+        height: 36px;
+        padding: 0 14px;
+        font-size: 12.5px;
       }
     }
 
@@ -666,6 +700,16 @@
       transition: transform 0.55s var(--ease-out), opacity 0.3s ease;
     }
 
+    .deck-slot[data-front="false"] {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    .deck-slot[data-front="false"] .deck-card {
+      height: 100%;
+    }
+
     .deck-slot[data-front="true"] {
       pointer-events: auto;
     }
@@ -794,9 +838,38 @@
     }
 
     @media (max-width: 767.98px) {
+      .hero-illustration-banner {
+        margin-top: 28px;
+        padding: 10px;
+        border-radius: 18px;
+      }
+
+      .deck-wrapper {
+        margin-top: 28px;
+      }
+
+      .deck-stack {
+        min-height: 0;
+        padding-bottom: 34px;
+      }
+
+      .deck-slot {
+        transform: translateY(calc(16px * var(--d, 0))) scale(var(--s, 1));
+      }
+
       .deck-card {
         padding: 20px;
-        border-radius: 24px;
+        border-radius: 22px;
+        gap: 12px;
+      }
+
+      .deck-head {
+        flex-wrap: wrap;
+        gap: 10px 12px;
+      }
+
+      .deck-from {
+        flex: 1 1 160px;
       }
 
       .deck-title {
@@ -827,6 +900,24 @@
         grid-template-columns: 1fr;
         padding: 36px 24px;
         border-radius: 24px;
+        gap: 28px;
+      }
+
+      .meet-mark-stage {
+        width: min(260px, 100%);
+        height: auto;
+        aspect-ratio: 1 / 1;
+      }
+    }
+
+    @media (max-width: 767.98px) {
+      .meet-card {
+        padding: 28px 20px;
+        border-radius: 20px;
+      }
+
+      .meet-body {
+        font-size: 15px;
       }
     }
 
@@ -940,6 +1031,19 @@
       overflow: hidden;
     }
 
+    @media (max-width: 767.98px) {
+      .diagram-box {
+        margin-top: 24px;
+        padding: 12px;
+        border-radius: 20px;
+      }
+
+      .diagram-illustration-frame {
+        padding: 8px;
+        border-radius: 14px;
+      }
+    }
+
     /* ==========================================================================
        7. BAND 4: 4-CARD BENTO GRID (FeelIQ Cobalt Blue & Amber Orange Surfaces)
        ========================================================================== */
@@ -1020,8 +1124,41 @@
       font-size: 12.5px;
     }
 
+    .mini-row>span:last-child {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
     .mini-row+.mini-row {
       margin-top: 7px;
+    }
+
+    @media (max-width: 767.98px) {
+      .bento-grid {
+        margin-top: 28px;
+        gap: 16px;
+      }
+
+      .bento-card {
+        padding: 24px 20px;
+        min-height: auto;
+        border-radius: 20px;
+      }
+
+      .bento-stage {
+        margin-top: 18px;
+      }
+
+      .flat-panel {
+        padding: 14px;
+        border-radius: 14px;
+      }
+
+      .mini-row {
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        font-size: 12px;
+      }
     }
 
     .status-pill {
@@ -1080,6 +1217,67 @@
       }
     }
 
+    @media (max-width: 767.98px) {
+      .work-stack {
+        margin-top: 28px;
+        gap: 16px;
+      }
+
+      .work-card {
+        padding: 26px 20px;
+        gap: 22px;
+        border-radius: 20px;
+      }
+
+      .work-card p {
+        font-size: 15px;
+      }
+    }
+
+    .work-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .work-code-split {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .work-code-box {
+      min-width: 0;
+      overflow-x: auto;
+      word-break: break-word;
+    }
+
+    .work-lottie-wrap {
+      display: grid;
+      place-items: center;
+    }
+
+    .work-lottie-wrap dotlottie-wc {
+      display: block;
+      width: 300px;
+      max-width: 100%;
+      height: 300px;
+    }
+
+    @media (max-width: 639.98px) {
+      .work-code-split {
+        grid-template-columns: 1fr;
+      }
+
+      .work-lottie-wrap dotlottie-wc {
+        width: 220px;
+        height: 220px;
+      }
+    }
+
     .work-card h3 {
       font-family: var(--display);
       font-weight: 700;
@@ -1115,6 +1313,14 @@
       .integrations-card {
         grid-template-columns: 1fr;
         padding: 36px 24px;
+      }
+    }
+
+    @media (max-width: 767.98px) {
+      .integrations-card {
+        padding: 28px 20px;
+        gap: 26px;
+        border-radius: 20px;
       }
     }
 
@@ -1170,7 +1376,8 @@
       top: 0;
       left: 50%;
       transform: translateX(-50%);
-      width: 1100px;
+      width: min(1100px, 100%);
+      max-width: 100%;
       height: 360px;
       pointer-events: none;
       opacity: 0.85;
@@ -1223,10 +1430,24 @@
 
     @media (max-width: 540px) {
       .security-panel {
-        padding: 48px 24px 56px;
+        padding: 40px 20px 48px;
+        border-radius: 20px;
+      }
+
+      .security-shield-wrap {
+        width: 170px;
+        height: 200px;
+        margin-bottom: 14px;
+      }
+
+      .security-shield-wrap svg {
+        width: 100%;
+        height: 100%;
       }
 
       .security-cols {
+        margin-top: 32px;
+        gap: 22px;
         grid-template-columns: 1fr;
         text-align: center;
       }
@@ -1335,6 +1556,11 @@
       color: var(--feeliq-black);
     }
 
+    .footer-links a {
+      display: inline-block;
+      padding: 2px 0;
+    }
+
     .footer-links a:hover {
       color: var(--feeliq-blue);
       text-decoration: underline;
@@ -1342,16 +1568,37 @@
     }
 
     .footer-wordmark-strip {
-      margin-top: 56px;
+      margin-top: 52px;
+      padding-bottom: 8px;
       font-family: var(--display);
       font-weight: 800;
-      font-size: clamp(38px, 9.2vw, 132px);
-      line-height: 0.85;
+      font-size: clamp(22px, 7.1vw, 112px);
+      line-height: 0.9;
       letter-spacing: -0.03em;
       color: var(--surface-blue);
       white-space: nowrap;
+      max-width: 100%;
+      overflow: hidden;
       user-select: none;
       text-align: center;
+    }
+
+    @media (max-width: 767.98px) {
+      .footer-root {
+        padding: 52px var(--gutter-flow) 0;
+      }
+
+      .footer-top {
+        gap: 32px;
+      }
+
+      .footer-cols {
+        gap: 28px 40px;
+      }
+
+      .footer-wordmark-strip {
+        margin-top: 36px;
+      }
     }
   </style>
 </head>
@@ -1771,7 +2018,7 @@
             <div class="bento-stage">
               <div class="flat-panel" style="font-family:var(--mono);font-size:12px;">
                 <div style="color:var(--muted);margin-bottom:8px;">// FeelIQ MCP Server Tool Invocation</div>
-                <div style="padding:12px 14px;border-radius:12px;background:#060606;color:#ffffff;line-height:1.55;">
+                <div style="padding:12px 14px;border-radius:12px;background:#060606;color:#ffffff;line-height:1.55;overflow-x:auto;">
                   <span style="color:#ffa51f;">feeliq_mcp.call</span>(<span
                     style="color:#6cbee4;">"get_free_faculty"</span>, {<br />
                   &nbsp;&nbsp;day: <span style="color:#ffa51f;">"Tuesday"</span>, slot: <span
@@ -1810,20 +2057,20 @@
               </p>
             </div>
             <div class="flat-panel">
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+              <div class="work-panel-head">
                 <span style="font-family:var(--mono);font-size:11.5px;font-weight:600;color:var(--muted);">PDF TABLE →
                   MCP GRAPH NODE</span>
                 <span class="status-pill status-mcp">99.8% Cell Accuracy</span>
               </div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <div
+              <div class="work-code-split">
+                <div class="work-code-box"
                   style="padding:12px;border-radius:12px;background:var(--surface);border:1px dashed var(--feeliq-blue);font-family:var(--mono);font-size:11.5px;">
                   <div style="font-weight:700;color:var(--feeliq-blue);">[RAW CELL: 5TH SEM B]</div>
                   <div style="margin-top:4px;">TUE 11:15–12:10</div>
                   <div>21CS52 · DBMS (LH-304)</div>
                   <div>Fac: Dr. A. Rao [AR]</div>
                 </div>
-                <div
+                <div class="work-code-box"
                   style="padding:12px;border-radius:12px;background:#060606;color:#ffffff;font-family:var(--mono);font-size:11px;line-height:1.45;">
                   <div style="color:#ffa51f;">{</div>
                   <div style="padding-left:10px;">"sem": "5B", "slot": "TUE_P3",</div>
@@ -1843,9 +2090,9 @@
                 stitches their complete weekly timeline across every page before declaring any period free.
               </p>
             </div>
-            <div style="display:grid;place-items:center;" aria-hidden="true">
+            <div class="work-lottie-wrap" aria-hidden="true">
               <dotlottie-wc src="https://lottie.host/79476d55-d454-405e-be44-b6258ddf22fc/nwiu1BNJIK.lottie" autoplay
-                loop style="display:block;width:300px;max-width:100%;height:300px;">
+                loop>
               </dotlottie-wc>
             </div>
           </article>
@@ -1858,9 +2105,9 @@
                 their next scheduled class and assign the proxy in one click.
               </p>
             </div>
-            <div style="display:grid;place-items:center;" aria-hidden="true">
+            <div class="work-lottie-wrap" aria-hidden="true">
               <dotlottie-wc src="https://lottie.host/2cc9281a-31a2-4836-bb7a-e0b8db8b6fe5/D5KTJxUtC0.lottie" autoplay
-                loop style="display:block;width:300px;max-width:100%;height:300px;">
+                loop>
               </dotlottie-wc>
             </div>
           </article>

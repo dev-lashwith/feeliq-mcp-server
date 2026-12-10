@@ -28,6 +28,7 @@ The MCP runtime (`app.mcp_api_main:app`, port `8000`) and the local Admin Dashbo
 ## Technology Stack
 
 - **MCP & API Server:** Python, FastAPI, official `mcp` SDK (FastMCP Streamable HTTP)
+- **Web Frontend:** Zero-build responsive HTML/CSS/JS interfaces (`app/index.html` landing page and `app/admin_dashboard.html` admin control panel with accessible keyboard-navigable dropdowns)
 - **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`), positioned PDF text via PyMuPDF (`pymupdf`), optional Tesseract OCR for scanned pages
 - **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for crop & grid geometry detection
 - **Persistence:** SQLite (`timetable_analyzer.sqlite3`) with automatic numbered SQL migrations (`mcp-server/migrations/`)
@@ -78,7 +79,25 @@ cd mcp-server
 uvicorn app.admin_main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Open `http://localhost:8001` to sign in, create API users, and issue or revoke MCP API keys.
+Or run either service directly from the repository root without activating the virtual environment:
+
+```powershell
+.\mcp-server\.venv\Scripts\python.exe -m uvicorn app.mcp_api_main:app --app-dir mcp-server --host 127.0.0.1 --port 8000
+.\mcp-server\.venv\Scripts\python.exe -m uvicorn app.admin_main:app --app-dir mcp-server --host 127.0.0.1 --port 8001
+```
+
+Open `http://127.0.0.1:8001` (or `http://localhost:8001`) to sign in, create API users, and issue or revoke MCP API keys.
+
+---
+
+## Web Interfaces
+
+- **Public Landing Page (`http://127.0.0.1:8000/`, `mcp-server/app/index.html`):** Responsive overview of the Timetable Analyzer MCP server across desktop, tablet, and mobile viewports, with direct navigation to Swagger documentation at `/mcp/docs`.
+- **Admin Dashboard (`http://127.0.0.1:8001/`, `mcp-server/app/admin_dashboard.html`):** Responsive single-page control plane with 12-hour session authentication and four workspace views:
+  - **Overview:** Active users/keys, 24-hour call and failure counters, hourly usage bar chart, top active keys, and latest activity.
+  - **API users:** Search, create, suspend, and reactivate client accounts.
+  - **MCP API keys:** Filter by status (`All statuses`, `Active`, `Revoked`) or keyword, generate keys with optional expiration (`30 days`, `90 days`, `1 year`, or never), test any key live against MCP authentication, and revoke keys.
+  - **Activity:** Searchable audit trail of MCP tool invocations and admin changes with incremental pagination (`Load older events`) and password management (`Password`).
 
 ---
 
@@ -194,6 +213,14 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | `MCP_INBOX_DIR` | `<storage>/inbox` | Directory read by `upload_pdf_from_inbox` (`/inbox` in Docker Compose). |
 | `ADMIN_BOOTSTRAP_EMAIL` | unset | Initial administrator email for the Admin Dashboard. |
 | `ADMIN_BOOTSTRAP_PASSWORD` | unset | Initial administrator password (minimum 12 characters). |
+
+Docker Compose port and bind overrides (root `.env`, see `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MCP_API_BIND_ADDRESS` | `127.0.0.1` | Host interface bound by `mcp-api` (`0.0.0.0` for LAN access). |
+| `MCP_API_PORT` | `8000` | Host port mapped to `mcp-api`. |
+| `ADMIN_PORT` | `8001` | Host port mapped to `admin-api` on `127.0.0.1`. |
 
 Upload limits enforced by the server: **20 MB** max upload size and **40 megapixels** max decoded image size.
 
