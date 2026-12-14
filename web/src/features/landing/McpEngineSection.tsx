@@ -146,7 +146,7 @@ export function McpEngineSection({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setSelectedId(preset.id)}
-                    className="rounded-full"
+                    className="fq-pill-tab"
                   >
                     {preset.pill}
                   </Button>

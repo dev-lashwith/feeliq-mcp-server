@@ -511,7 +511,7 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
             <Button
               variant="secondary"
               size="sm"
-              className="h-8 w-8 rounded-full p-0"
+              className="fq-icon-btn fq-icon-btn-sm"
               onClick={cyclePrev}
               aria-label="Previous query showcase card"
             >
@@ -540,7 +540,7 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
             <Button
               variant="secondary"
               size="sm"
-              className="h-8 w-8 rounded-full p-0"
+              className="fq-icon-btn fq-icon-btn-sm"
               onClick={cycleNext}
               aria-label="Next query showcase card"
             >

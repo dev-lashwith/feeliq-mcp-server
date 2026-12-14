@@ -93,3 +93,23 @@
 .fq-pill-btn:active {
   transform: scale(0.97);
 }
+
+.fq-btn.fq-icon-btn {
+  padding: 0;
+  border-radius: 999px;
+}
+
+.fq-btn.fq-icon-btn-sm {
+  width: 32px;
+  height: 32px;
+}
+
+.fq-btn.fq-icon-btn-lg {
+  width: 40px;
+  height: 40px;
+}
+
+.fq-btn.fq-pill-tab {
+  border-radius: 999px;
+  padding: 0 14px;
+}

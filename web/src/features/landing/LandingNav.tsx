@@ -106,16 +106,18 @@ export function LandingNav({ items = DEFAULT_NAV_ITEMS }: LandingNavProps) {
               MCP-API Docs
             </a>
 
-            <Button
-              variant="secondary"
-              size="sm"
-              className="h-10 w-10 rounded-full p-0 lg:hidden"
-              aria-label="Open navigation menu"
-              aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(true)}
-            >
-              <Menu size={18} aria-hidden="true" />
-            </Button>
+            <div className="lg:hidden">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="fq-icon-btn fq-icon-btn-lg"
+                aria-label="Open navigation menu"
+                aria-expanded={drawerOpen}
+                onClick={() => setDrawerOpen(true)}
+              >
+                <Menu size={18} aria-hidden="true" />
+              </Button>
+            </div>
           </div>
         </div>
       </header>
