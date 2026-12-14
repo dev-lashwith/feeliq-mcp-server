@@ -8,3 +8,7 @@ mcp-server/.env
 mcp-server/data/
 .worktrees/
 .superpowers/
+node_modules/
+.next/
+out/
+.env*.local
