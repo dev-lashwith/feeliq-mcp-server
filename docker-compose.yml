@@ -64,6 +64,7 @@ services:
         condition: service_healthy
     environment:
       <<: *shared-env
+      TRUST_PROXY_HEADERS: "true"
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-minicpm-v4.6:latest}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
@@ -72,8 +73,8 @@ services:
       MAX_PDF_PAGES: ${MAX_PDF_PAGES:-100}
     volumes:
       - timetable-data:/data
-    ports:
-      - "${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:8000"
+    expose:
+      - "8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 30s
@@ -88,6 +89,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *shared-env
+      TRUST_PROXY_HEADERS: "true"
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
     volumes:
@@ -95,14 +97,56 @@ services:
     depends_on:
       mcp-api:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:${ADMIN_PORT:-8001}:8001"
+    expose:
+      - "8001"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/admin/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mcp-api:
+        condition: service_healthy
+    environment:
+      PORT: "3000"
+      MCP_API_INTERNAL_URL: http://mcp-api:8000
+      TRUST_UPSTREAM_PROXY: ${TRUST_UPSTREAM_PROXY:-false}
+    ports:
+      - "${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health', {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  admin-web:
+    build:
+      context: .
+      dockerfile: admin-web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      admin-api:
+        condition: service_healthy
+    environment:
+      PORT: "3001"
+      ADMIN_API_INTERNAL_URL: http://admin-api:8001
+      TRUST_UPSTREAM_PROXY: ${TRUST_UPSTREAM_PROXY:-false}
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-8001}:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/admin/health', {signal: AbortSignal.timeout(3000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
 volumes:
   ollama-data:

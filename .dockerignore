@@ -1,0 +1,17 @@
+node_modules
+**/node_modules
+.venv
+mcp-server/.venv
+.git
+.worktrees
+.superpowers
+mcp-server/data
+.env
+mcp-server/.env
+.env*.local
+**/.next
+**/tests
+**/__pycache__
+*.py[cod]
+.pytest_cache
+*.tsbuildinfo

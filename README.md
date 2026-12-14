@@ -8,32 +8,32 @@ It detects timetable grids with OpenCV (including tight or pre-cropped screensho
 
 ## Architecture & Endpoints
 
-The platform exposes two FastAPI services sharing the same transactional database and storage backend:
+The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on the shared `@feeliq/ui` package and custom Node proxy servers) with two **FastAPI** backend services sharing the same transactional database and storage backend:
 
-### 1. MCP API & Developer Studio (`app.mcp_api_main:app`, port `8000`)
+### 1. Public Web & MCP API (`web` + `app.mcp_api_main:app`, port `8000` in Docker / `:3000` + `:8000` locally)
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /` | Public | FeelIQ Technologies landing page (`app/index.html`, static assets at `/assets/*`, favicon at `/favicon.ico`). |
-| `GET /studio`, `/studio/login` | Public / Session | **FeelIQ Developer Studio** (`app/studio.html`): self-service signup/sign-in, scoped API keys (`create`, `edit`, `rotate`, `revoke`, `delete`), 24h usage/latency charts, interactive Playground, and AI client configs. |
-| `/studio/api/*` | Studio Session | Self-service REST endpoints (`/public-config`, `/signup`, `/login`, `/logout`, `/me`, `/account`, `/overview`, `/keys`, `/usage`, `/timetables`, `/playground/run`) with CSRF protection and per-user IDOR/quota isolation. |
-| `GET /mcp/docs` | Public | Interactive MCP API Reference with clickable AI client setup guides and macOS Terminal `Try` playground (`app/mcp_docs.html`). |
-| `GET /openapi.json` | Public | OpenAPI 3.1 schema generated dynamically from the live FastMCP tool registry (`mcp_openapi.py`). |
-| `GET /health` | Public | Server readiness, Ollama reachability, and configured model check. |
-| `POST /mcp` | Bearer Key | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`, `resources/read`, `prompts/get`). |
-| `POST /mcp/tools/{tool_name}` | Bearer Key | REST wrapper executing any registered MCP tool with JSON arguments. |
+| `GET /` | Public | FeelIQ Technologies landing page (`web` Next.js App Router, static assets at `/assets/*`). |
+| `GET /studio`, `/studio/login` | Public / Session | **FeelIQ Developer Studio** (`web` Next.js App Router): self-service signup/sign-in, scoped API keys (`create`, `edit`, `rotate`, `revoke`, `delete`), 24h usage/latency charts, interactive Playground, and AI client configs. |
+| `/studio/api/*` | Studio Session | Self-service REST endpoints (`/public-config`, `/signup`, `/login`, `/logout`, `/me`, `/account`, `/overview`, `/keys`, `/usage`, `/timetables`, `/playground/run`) proxied to `mcp-api` with CSRF protection and per-user IDOR/quota isolation. |
+| `GET /mcp/docs` | Public | Interactive MCP API Reference with clickable AI client setup guides and Terminal `Try` playground (`web` Next.js App Router). |
+| `GET /openapi.json` | Public | OpenAPI 3.1 schema generated dynamically from the live FastMCP tool registry (`mcp_openapi.py`), proxied to `mcp-api`. |
+| `GET /health` | Public | Server readiness, Ollama reachability, and configured model check, proxied to `mcp-api`. |
+| `POST /mcp` | Bearer Key | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`, `resources/read`, `prompts/get`), proxied to `mcp-api`. |
+| `POST /mcp/tools/{tool_name}` | Bearer Key | REST wrapper executing any registered MCP tool with JSON arguments, proxied to `mcp-api`. |
 | `GET /mcp/auth-check` | Bearer Key | Validates whether an `Authorization: Bearer <api-key>` token is active. |
 | `GET /mcp/whoami` | Bearer Key | Returns non-secret metadata for the caller's key (scope, owner, rate limit, CIDRs, expiry). |
 | `GET /api/pages/{page_id}/image` & `/crop` | Bearer Key | Streams rendered source page PNGs or timetable crop PNGs from Supabase Storage or local disk. |
 
 > **Note:** `/docs` and `/redoc` are disabled; the interactive API Reference is served at **`/mcp/docs`**. Operational `System & Health` diagnostic endpoints remain active on the backend and `/openapi.json` while hidden from the `/mcp/docs` sidebar.
 
-### 2. Full-Platform Admin Control Plane (`app.admin_main:app`, port `8001`)
+### 2. Full-Platform Admin Control Plane (`admin-web` + `app.admin_main:app`, port `8001` in Docker / `:3001` + `:8001` locally)
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
-| `GET /` | Admin UI | Native desktop-style Admin Console (`app/admin_dashboard.html`) built on FeelIQ V10 tokens (`#004aad` / `#ffa51f` / `Poppins`). |
-| `GET /admin/health` | Public | Lightweight readiness probe returning `{"status": "ok", "service": "admin"}`. |
+| `GET /` | Admin UI | Native desktop-style Admin Console (`admin-web` Next.js App Router) built on FeelIQ V10 tokens (`#004aad` / `#ffa51f` / `Poppins`). |
+| `GET /admin/health` | Public | Lightweight readiness probe proxied to `admin-api`, returning `{"status": "ok", "service": "admin"}`. |
 | `GET /admin/metrics`, `/system-status` | Admin Token | 24h request volume/latency telemetry, top keys/tools, pending signup counts, DB backend (`postgres` / `sqlite`), and storage mode (`supabase` / `local`). |
 | `/admin/users`, `/{id}/approve`, `/{id}/reject` | Admin Token | Create, edit, suspend/activate API users, process pending Studio signup approvals, and override per-user `max_keys` / `max_rate_limit_per_min` quotas. |
 | `/admin/keys`, `/{id}/rotate`, `/{id}/revoke`, `DELETE /{id}` | Admin Token | Issue, update scope/rate/CIDR policy, rotate with optional grace window, revoke, test, or permanently delete API keys. |
@@ -46,18 +46,20 @@ The platform exposes two FastAPI services sharing the same transactional databas
 
 ## Technology Stack
 
+- **Frontend & Proxy Layer:** Next.js 15 (App Router, `output: "standalone"`), React 19, TypeScript, Tailwind CSS v4, shared `@feeliq/ui` design system, and Node 22 HTTP reverse-proxy entrypoints (`web/server.mjs`, `admin-web/server.mjs`)
 - **API & MCP Server:** Python 3.12+, FastAPI, Starlette, official `mcp` SDK (`FastMCP` Streamable HTTP)
 - **Database:** **Supabase PostgreSQL 17** via `psycopg[binary,pool]` (`ConnectionPool` tuned with `prepare_threshold=None` and `sslmode=require` for Supavisor transaction pooling) with automatic local **SQLite WAL** fallback
 - **Object Storage:** **Supabase Storage** (`timetable-files` private bucket over `httpx` REST API) with automatic local filesystem fallback under `TIMETABLE_STORAGE_DIR`
 - **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`) with configurable thread concurrency (`OLLAMA_CONCURRENCY`), PyMuPDF (`pymupdf`) positioned digital PDF word mapping, optional Tesseract OCR fallback
 - **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for contour/Hough crop detection, perspective rectification, and merged-cell grid reconstruction
 - **Schedule Intelligence:** Deterministic timetable & multi-batch lab parser (`schedule_parser.py`) + cross-timetable query/clash engine (`schedule_queries.py`)
-- **Export & UI:** Single-table and consolidated 4-sheet `.xlsx` export via `openpyxl`; FeelIQ V10 web interfaces (`index.html`, `studio.html`, `mcp_docs.html`, `admin_dashboard.html`)
+- **Export & UI:** Single-table and consolidated 4-sheet `.xlsx` export via `openpyxl`; FeelIQ V10 Next.js web applications (`web` & `admin-web`)
 
 ---
 
 ## Requirements
 
+- **Node.js:** 22.0 or newer (for local Next.js `web` & `admin-web` workspaces)
 - **Python:** 3.10 or newer (tested on Python 3.12+ / 3.15 in `.venv`)
 - **Ollama:** Installed and running locally with the vision model pulled:
   ```powershell
@@ -114,11 +116,27 @@ uvicorn app.admin_main:app --reload --host 127.0.0.1 --port 8001
 
 Open `http://localhost:8001` to sign in, approve pending developer signups, configure platform policies, moderate documents, and manage API users/keys/audit logs.
 
+### 4. Start the Next.js Web & Admin Frontends (`:3000` and `:3001`)
+
+From the repository root in two additional terminals:
+
+```powershell
+npm ci
+npm --workspace=web run dev
+```
+
+```powershell
+npm --workspace=admin-web run dev
+```
+
+- `web/server.mjs` listens on `http://localhost:3000` (proxying `/mcp*`, `/studio/api/*`, `/openapi.json`, `/health`, and `/api/pages/*` to `MCP_API_INTERNAL_URL`, defaulting to `http://127.0.0.1:8000`) and serves `/`, `/studio`, `/studio/login`, and `/mcp/docs`.
+- `admin-web/server.mjs` listens on `http://localhost:3001` (proxying `/admin` and `/admin/*` to `ADMIN_API_INTERNAL_URL`, defaulting to `http://127.0.0.1:8001`) and serves the Admin Console UI at `/`.
+
 ---
 
 ## Run with Docker Compose
 
-From the project root in PowerShell (runs `ollama`, automatic model pull via `ollama-init`, `mcp-api`, and `admin-api` completely inside Docker):
+From the project root in PowerShell (runs `ollama`, automatic model pull via `ollama-init`, internal `mcp-api` & `admin-api`, and public-facing `web` & `admin-web` containers completely inside Docker):
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -131,13 +149,14 @@ Useful Compose commands:
 
 ```powershell
 docker compose logs -f ollama-init   # monitor first-boot minicpm-v4.6:latest download
-docker compose logs -f mcp-api
-docker compose logs -f admin-api
+docker compose logs -f web admin-web
+docker compose logs -f mcp-api admin-api
 docker compose down
 ```
 
 - On first startup, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume so it persists across restarts and rebuilds (no host Ollama install required).
-- Compose binds `ollama` (`11434`), `mcp-api` (`8000`), and `admin-api` (`8001`) to `127.0.0.1` by default. Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `mcp-api` on your local network (place behind an HTTPS reverse proxy on untrusted networks; keep `admin-api` local).
+- `mcp-api` (`:8000`) and `admin-api` (`:8001`) are exposed only on the internal Compose network (`expose`, with `TRUST_PROXY_HEADERS=true`).
+- `web` binds `${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000` (`http://localhost:8000`) and `admin-web` binds `127.0.0.1:${ADMIN_PORT:-8001}:3001` (`http://localhost:8001`). Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `web` on your local network (place behind an HTTPS reverse proxy on untrusted networks, set `TRUST_UPSTREAM_PROXY=true` only when behind that trusted proxy, and keep `admin-web` local).
 - Local fallback files and SQLite data persist inside the `timetable-data` Docker volume, and Ollama weights persist inside `ollama-data`.
 
 ---
@@ -316,7 +335,10 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | Fallback per-minute request limit per API key across workers (`0` disables). |
 | `MCP_KEY_PEPPER` | unset | Optional server-side HMAC-SHA256 pepper for newly created API keys (legacy keys still verify). |
 | `AUTH_CACHE_TTL_SECONDS` | `15` | In-memory TTL cache (seconds) for verified API keys (`0` disables caching). |
-| `TRUST_PROXY_HEADERS` | `false` | Trust `X-Forwarded-For` client IP headers for CIDR checks and login lockouts (enable only behind a reverse proxy). |
+| `TRUST_PROXY_HEADERS` | `false` | Trust `X-Forwarded-For` client IP headers in FastAPI for CIDR checks and login lockouts (automatically `true` inside Compose for `mcp-api`/`admin-api`). |
+| `TRUST_UPSTREAM_PROXY` | `false` | Trust `X-Forwarded-For` / `X-Real-IP` / `Forwarded` headers arriving at the `web` / `admin-web` Node proxies (enable only behind an upstream reverse proxy). |
+| `MCP_API_INTERNAL_URL` | `http://127.0.0.1:8000` | Upstream `mcp-api` origin used by `web/server.mjs` (`http://mcp-api:8000` in Compose). |
+| `ADMIN_API_INTERNAL_URL` | `http://127.0.0.1:8001` | Upstream `admin-api` origin used by `admin-web/server.mjs` (`http://admin-api:8001` in Compose). |
 | `ADMIN_LOGIN_MAX_ATTEMPTS` | `5` | Failed login attempts before temporary HTTP `429` lockout. |
 | `ADMIN_LOGIN_LOCKOUT_MINUTES` | `15` | Lockout duration and failure counting window (minutes) for `/admin/login` and `/studio/api/login`. |
 | `USER_SESSION_TTL_HOURS` | `168` | Studio developer sliding session lifetime in hours (default 7 days). |
@@ -360,7 +382,15 @@ When `DATABASE_URL` is unset, `initialize_database()` configures SQLite WAL mode
 
 ## Development Checks
 
-From `mcp-server/`:
+From the repository root (Node.js workspaces):
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+```
+
+From `mcp-server/` (Python backend):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
