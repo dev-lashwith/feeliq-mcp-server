@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import {
+  createShutdownHandler,
   createWebRequestHandler,
+  ensureChildTcpReady,
   extractPathname,
   resolveNextLaunchConfig,
 } from "../server.mjs";
@@ -134,4 +138,78 @@ test("resolveNextLaunchConfig prefers workspace standalone server.js in producti
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("ensureChildTcpReady terminates child process when readiness times out", async () => {
+  const probeServer = net.createServer();
+  await new Promise((resolve) => probeServer.listen(0, "127.0.0.1", resolve));
+  const unusedPort = probeServer.address().port;
+  await new Promise((resolve) => probeServer.close(resolve));
+
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+  });
+  const exitPromise = new Promise((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+  });
+
+  await assert.rejects(
+    () =>
+      ensureChildTcpReady({
+        host: "127.0.0.1",
+        port: unusedPort,
+        timeoutMs: 150,
+        child,
+      }),
+    /Timed out waiting for Next\.js/
+  );
+
+  const exited = await exitPromise;
+  assert.ok(exited.signal !== null || exited.code !== null);
+});
+
+test("createShutdownHandler closes idle connections immediately and force-closes active sockets before killTimer", async () => {
+  const calls = [];
+  let closeCallback = null;
+  const mockServer = {
+    close(cb) {
+      calls.push("close");
+      closeCallback = cb;
+    },
+    closeIdleConnections() {
+      calls.push("closeIdleConnections");
+    },
+    closeAllConnections() {
+      calls.push("closeAllConnections");
+      closeCallback?.();
+    },
+  };
+
+  const childSignals = [];
+  const mockChild = {
+    killed: false,
+    exitCode: null,
+    signalCode: null,
+    kill(sig) {
+      childSignals.push(sig);
+    },
+  };
+
+  const exitCodes = [];
+  const shutdown = createShutdownHandler({
+    nextChild: mockChild,
+    getPublicServer: () => mockServer,
+    exit: (code) => exitCodes.push(code),
+    forceCloseDelayMs: 40,
+    killDelayMs: 200,
+  });
+
+  shutdown("SIGTERM");
+  assert.deepEqual(childSignals, ["SIGTERM"]);
+  assert.deepEqual(calls, ["close", "closeIdleConnections"]);
+
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.deepEqual(calls, ["close", "closeIdleConnections", "closeAllConnections"]);
+  assert.deepEqual(exitCodes, [0]);
+  assert.deepEqual(childSignals, ["SIGTERM"]);
 });

@@ -24,16 +24,21 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3001
 
-COPY --from=builder /app/admin-web/.next/standalone ./admin-web/.next/standalone
-COPY --from=builder /app/admin-web/.next/static ./admin-web/.next/standalone/admin-web/.next/static
-COPY --from=builder /app/admin-web/public ./admin-web/.next/standalone/admin-web/public
-COPY --from=builder /app/admin-web/server.mjs ./admin-web/server.mjs
-COPY --from=builder /app/admin-web/src/lib/routes.mjs ./admin-web/src/lib/routes.mjs
-COPY --from=builder /app/packages/ui/package.json ./packages/ui/package.json
-COPY --from=builder /app/packages/ui/src/server ./packages/ui/src/server
+COPY --from=builder --chown=node:node /app/admin-web/.next/standalone ./admin-web/.next/standalone
+COPY --from=builder --chown=node:node /app/admin-web/.next/static ./admin-web/.next/standalone/admin-web/.next/static
+COPY --from=builder --chown=node:node /app/admin-web/public ./admin-web/.next/standalone/admin-web/public
+COPY --from=builder --chown=node:node /app/admin-web/server.mjs ./admin-web/server.mjs
+COPY --from=builder --chown=node:node /app/admin-web/src/lib/routes.mjs ./admin-web/src/lib/routes.mjs
+COPY --from=builder --chown=node:node /app/packages/ui/package.json ./packages/ui/package.json
+COPY --from=builder --chown=node:node /app/packages/ui/src/server ./packages/ui/src/server
 
 RUN mkdir -p /app/node_modules/@feeliq \
-    && ln -s /app/packages/ui /app/node_modules/@feeliq/ui
+    && ln -s /app/packages/ui /app/node_modules/@feeliq/ui \
+    && chown -R node:node /app/node_modules /app/admin-web /app/packages \
+    && chown -h node:node /app/node_modules/@feeliq/ui \
+    && chown node:node /app
+
+USER node
 
 EXPOSE 3001
 

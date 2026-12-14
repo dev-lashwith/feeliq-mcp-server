@@ -24,16 +24,21 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=3000
 
-COPY --from=builder /app/web/.next/standalone ./web/.next/standalone
-COPY --from=builder /app/web/.next/static ./web/.next/standalone/web/.next/static
-COPY --from=builder /app/web/public ./web/.next/standalone/web/public
-COPY --from=builder /app/web/server.mjs ./web/server.mjs
-COPY --from=builder /app/web/src/lib/routes.mjs ./web/src/lib/routes.mjs
-COPY --from=builder /app/packages/ui/package.json ./packages/ui/package.json
-COPY --from=builder /app/packages/ui/src/server ./packages/ui/src/server
+COPY --from=builder --chown=node:node /app/web/.next/standalone ./web/.next/standalone
+COPY --from=builder --chown=node:node /app/web/.next/static ./web/.next/standalone/web/.next/static
+COPY --from=builder --chown=node:node /app/web/public ./web/.next/standalone/web/public
+COPY --from=builder --chown=node:node /app/web/server.mjs ./web/server.mjs
+COPY --from=builder --chown=node:node /app/web/src/lib/routes.mjs ./web/src/lib/routes.mjs
+COPY --from=builder --chown=node:node /app/packages/ui/package.json ./packages/ui/package.json
+COPY --from=builder --chown=node:node /app/packages/ui/src/server ./packages/ui/src/server
 
 RUN mkdir -p /app/node_modules/@feeliq \
-    && ln -s /app/packages/ui /app/node_modules/@feeliq/ui
+    && ln -s /app/packages/ui /app/node_modules/@feeliq/ui \
+    && chown -R node:node /app/node_modules /app/web /app/packages \
+    && chown -h node:node /app/node_modules/@feeliq/ui \
+    && chown node:node /app
+
+USER node
 
 EXPOSE 3000
 

@@ -46,6 +46,12 @@ const DEFAULT_PUBLIC_CONFIG: StudioPublicConfig = {
   platform_announcement: "",
 };
 
+const DEFAULT_QUOTA: StudioKeysQuota = {
+  active: 0,
+  max_keys: 5,
+  remaining: 5,
+};
+
 const TAB_TITLES: Record<StudioTabId, string> = {
   overview: "Overview",
   keys: "API Keys",
@@ -73,11 +79,7 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
   const [overviewLoading, setOverviewLoading] = useState(false);
 
   const [keys, setKeys] = useState<StudioApiKey[]>([]);
-  const [quota, setQuota] = useState<StudioKeysQuota>({
-    active: 0,
-    max_keys: 5,
-    remaining: 5,
-  });
+  const [quota, setQuota] = useState<StudioKeysQuota>(DEFAULT_QUOTA);
   const [keysLoading, setKeysLoading] = useState(false);
   const [createKeyModalOpen, setCreateKeyModalOpen] = useState(false);
 
@@ -102,13 +104,7 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
     try {
       const data = await listStudioKeys();
       setKeys(data.keys || []);
-      setQuota(
-        data.quota || {
-          active: 0,
-          max_keys: 5,
-          remaining: 5,
-        }
-      );
+      setQuota(data.quota || DEFAULT_QUOTA);
     } catch (err) {
       toastRef.current.error(
         "Failed to load API keys",
@@ -151,11 +147,11 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
   }, [hydrateWorkspace, mode, router]);
 
   const handleAuthenticated = (authenticatedUser: StudioUser) => {
-    setUser(authenticatedUser);
     if (mode === "login") {
-      router.push("/studio");
+      router.replace("/studio");
       return;
     }
+    setUser(authenticatedUser);
     setActiveTab("overview");
     void hydrateWorkspace();
   };
@@ -184,6 +180,7 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
     setUser(null);
     setOverview(null);
     setKeys([]);
+    setQuota(DEFAULT_QUOTA);
     setActiveTab("overview");
     setCreateKeyModalOpen(false);
   };

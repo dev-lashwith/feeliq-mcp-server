@@ -212,6 +212,114 @@ function forwardUpgradeToNext(req, clientSocket, head, internalPort) {
   });
 }
 
+/**
+ * Terminate a child process cleanly with a SIGKILL escalation fallback.
+ * @param {import("node:child_process").ChildProcess | null | undefined} child
+ * @param {"SIGINT" | "SIGTERM"} [signal="SIGTERM"]
+ * @param {number} [graceMs=1000]
+ */
+export function terminateChildProcess(child, signal = "SIGTERM", graceMs = 1000) {
+  if (
+    !child ||
+    child.killed ||
+    child.exitCode !== null ||
+    child.signalCode !== null
+  ) {
+    return null;
+  }
+  child.kill(signal);
+  const timer = setTimeout(() => {
+    if (!child.killed && child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+    }
+  }, graceMs);
+  timer.unref();
+  return timer;
+}
+
+/**
+ * Wait for the internal Next.js child TCP port and terminate the child if readiness fails.
+ * @param {{ host: string; port: number; timeoutMs?: number; child: import("node:child_process").ChildProcess }} options
+ * @returns {Promise<void>}
+ */
+export async function ensureChildTcpReady({ host, port, timeoutMs = 30_000, child }) {
+  try {
+    await waitForTcpPort({ host, port, timeoutMs, child });
+  } catch (err) {
+    terminateChildProcess(child, "SIGTERM", 1000);
+    throw err;
+  }
+}
+
+/**
+ * Create an idempotent graceful-shutdown handler that closes idle and stalled
+ * HTTP connections so keep-alive/SSE sockets cannot hang SIGTERM/SIGINT exit.
+ * @param {{
+ *   nextChild: import("node:child_process").ChildProcess;
+ *   getPublicServer: () => http.Server | null;
+ *   exit?: (code: number) => void;
+ *   forceCloseDelayMs?: number;
+ *   killDelayMs?: number;
+ * }} options
+ * @returns {(signal: string) => void}
+ */
+export function createShutdownHandler({
+  nextChild,
+  getPublicServer,
+  exit = (code) => process.exit(code),
+  forceCloseDelayMs = 2500,
+  killDelayMs = 3000,
+}) {
+  let shuttingDown = false;
+
+  return (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    const publicServer = getPublicServer();
+    const forceCloseTimer = setTimeout(() => {
+      publicServer?.closeAllConnections?.();
+    }, forceCloseDelayMs);
+    forceCloseTimer.unref();
+
+    const killTimer = setTimeout(() => {
+      publicServer?.closeAllConnections?.();
+      if (
+        nextChild &&
+        !nextChild.killed &&
+        nextChild.exitCode === null &&
+        nextChild.signalCode === null
+      ) {
+        nextChild.kill("SIGKILL");
+      }
+      exit(0);
+    }, killDelayMs);
+    killTimer.unref();
+
+    if (
+      nextChild &&
+      !nextChild.killed &&
+      nextChild.exitCode === null &&
+      nextChild.signalCode === null
+    ) {
+      nextChild.kill(signal === "SIGINT" ? "SIGINT" : "SIGTERM");
+    }
+
+    if (publicServer) {
+      publicServer.close(() => {
+        clearTimeout(forceCloseTimer);
+        clearTimeout(killTimer);
+        exit(0);
+      });
+      publicServer.closeIdleConnections?.();
+    } else {
+      clearTimeout(forceCloseTimer);
+      clearTimeout(killTimer);
+      exit(0);
+    }
+  };
+}
+
 async function main() {
   const port = Number(process.env.PORT || 3001);
   const hostname = process.env.HOSTNAME || "0.0.0.0";
@@ -243,36 +351,19 @@ async function main() {
   let shuttingDown = false;
   let publicServer = null;
 
+  const baseShutdown = createShutdownHandler({
+    nextChild,
+    getPublicServer: () => publicServer,
+  });
   const shutdown = (signal) => {
-    if (shuttingDown) return;
     shuttingDown = true;
-
-    const killTimer = setTimeout(() => {
-      if (!nextChild.killed) {
-        nextChild.kill("SIGKILL");
-      }
-    }, 3000);
-    killTimer.unref();
-
-    if (!nextChild.killed) {
-      nextChild.kill(signal === "SIGINT" ? "SIGINT" : "SIGTERM");
-    }
-
-    if (publicServer) {
-      publicServer.close(() => {
-        clearTimeout(killTimer);
-        process.exit(0);
-      });
-    } else {
-      clearTimeout(killTimer);
-      process.exit(0);
-    }
+    baseShutdown(signal);
   };
 
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 
-  await waitForTcpPort({
+  await ensureChildTcpReady({
     host: "127.0.0.1",
     port: internalPort,
     child: nextChild,

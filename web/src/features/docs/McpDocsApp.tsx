@@ -117,6 +117,14 @@ export function McpDocsApp() {
   );
 
   const loadOpenApi = useCallback(async (signal?: AbortSignal) => {
+    const initialHashId =
+      typeof window !== "undefined"
+        ? window.location.hash.replace(/^#/, "")
+        : "";
+    if (initialHashId && GUIDES.some((item) => item.id === initialHashId)) {
+      setActiveId(initialHashId);
+    }
+
     setLoadingOpenApi(true);
     setOpenApiError(null);
     try {
@@ -154,6 +162,10 @@ export function McpDocsApp() {
 
   useEffect(() => {
     setOrigin(window.location.origin);
+    const hashId = window.location.hash.replace(/^#/, "");
+    if (hashId && GUIDES.some((item) => item.id === hashId)) {
+      setActiveId(hashId);
+    }
     try {
       const saved = (localStorage.getItem(STORAGE_KEY) || "").trim();
       setBearerKey(saved);

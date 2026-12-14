@@ -480,7 +480,7 @@ export function AdminConsoleApp() {
       handleKeysSearchChange(value);
     } else if (activeTab === "documents") {
       handleDocsSearchChange(value);
-    } else {
+    } else if (activeTab === "overview" || activeTab === "usage") {
       if (value.trim() && activeTab === "overview") {
         setActiveTab("usage");
       }
@@ -837,6 +837,7 @@ export function AdminConsoleApp() {
           settings={platformSettings}
           onSaved={(updated) => {
             setPlatformSettings(updated);
+            loadMetrics().catch(() => undefined);
             loadSecurityAndStatus().catch(() => undefined);
           }}
           onNotify={notify}

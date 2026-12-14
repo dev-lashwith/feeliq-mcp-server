@@ -1,3 +1,7 @@
+import { formatAdminApiError } from "./adminErrors.mjs";
+
+export { formatAdminApiError };
+
 export const ADMIN_TOKEN_STORAGE_KEY = "ta_admin_session";
 
 export interface AdminIdentity {
@@ -313,11 +317,7 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
   }
 
   if (!response.ok) {
-    const detail =
-      body && typeof body === "object" && "detail" in body && typeof body.detail === "string"
-        ? body.detail
-        : `Request failed (${response.status})`;
-    throw new AdminApiError(detail, response.status);
+    throw new AdminApiError(formatAdminApiError(response.status, body), response.status);
   }
 
   return body as T;

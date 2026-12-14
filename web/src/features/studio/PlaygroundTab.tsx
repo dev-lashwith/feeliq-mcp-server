@@ -45,7 +45,7 @@ const DEFAULT_TOOL_ARGS: Record<PlaygroundToolName, Record<string, unknown>> = {
   query_timetable_slots: { day: "Monday" },
   find_free_faculty: { day: "Tuesday", start_time: "11:00", end_time: "12:00" },
   find_free_rooms: { day: "Tuesday", start_time: "11:00", end_time: "12:00" },
-  get_faculty_schedule: { faculty_name: "" },
+  get_faculty_schedule: { faculty_query: "" },
   get_weekly_workload_audit: { approved_only: false },
   detect_schedule_clashes: { approved_only: false },
 };
