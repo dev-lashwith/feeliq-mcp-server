@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -61,6 +61,8 @@ const TAB_TITLES: Record<StudioTabId, string> = {
 export function StudioApp({ mode = "studio" }: StudioAppProps) {
   const router = useRouter();
   const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const [booted, setBooted] = useState(false);
   const [publicConfig, setPublicConfig] = useState<StudioPublicConfig>(DEFAULT_PUBLIC_CONFIG);
@@ -86,14 +88,14 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
       setOverview(data);
       setUser(data.user);
     } catch (err) {
-      toast.error(
+      toastRef.current.error(
         "Failed to load overview",
         err instanceof Error ? err.message : "Could not load Studio overview."
       );
     } finally {
       setOverviewLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   const refreshKeys = useCallback(async () => {
     setKeysLoading(true);
@@ -108,14 +110,14 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
         }
       );
     } catch (err) {
-      toast.error(
+      toastRef.current.error(
         "Failed to load API keys",
         err instanceof Error ? err.message : "Could not load API keys."
       );
     } finally {
       setKeysLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   const hydrateWorkspace = useCallback(async () => {
     await Promise.all([refreshOverview(), refreshKeys()]);
