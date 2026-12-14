@@ -6,3 +6,5 @@ venv/
 mcp-server/.env
 .env
 mcp-server/data/
+.worktrees/
+.superpowers/
