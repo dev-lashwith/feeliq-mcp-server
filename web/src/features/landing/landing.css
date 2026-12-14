@@ -1,0 +1,95 @@
+.fq-landing {
+  --fq-landing-page: 1440px;
+  --fq-landing-content: 1280px;
+  --fq-landing-gutter: 40px;
+  --fq-landing-gap: 108px;
+  --fq-landing-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --fq-landing-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --fq-landing-ink-muted: rgba(6, 6, 6, 0.66);
+  --fq-landing-ink-soft: rgba(6, 6, 6, 0.48);
+  --fq-landing-line: rgba(6, 6, 6, 0.1);
+  --fq-landing-line-strong: rgba(6, 6, 6, 0.18);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  overflow-x: clip;
+}
+
+@media (max-width: 767.98px) {
+  .fq-landing {
+    --fq-landing-gutter: 20px;
+    --fq-landing-gap: 76px;
+  }
+}
+
+.fq-band-container {
+  max-width: var(--fq-landing-content);
+  margin: var(--fq-landing-gap) auto 0;
+  padding: 0 var(--fq-landing-gutter);
+}
+
+.fq-nav-link {
+  position: relative;
+}
+
+.fq-nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 2px;
+  background: var(--color-brand);
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.35s var(--fq-landing-ease);
+}
+
+.fq-nav-link:hover::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+
+@keyframes fq-hero-drift {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.fq-drift-slow {
+  animation: fq-hero-drift 8.6s ease-in-out infinite;
+}
+
+.fq-drift-delayed {
+  animation: fq-hero-drift 9.8s ease-in-out -3.4s infinite;
+}
+
+.fq-deck-slot {
+  grid-area: 1 / 1;
+  position: relative;
+  transform-origin: 50% 100%;
+  transform: translateY(calc(22px * var(--d, 0))) scale(var(--s, 1));
+  opacity: clamp(0, calc(3 - var(--d, 0)), 1);
+  z-index: calc(10 - var(--d, 0));
+  transition: transform 0.55s var(--fq-landing-ease-out), opacity 0.3s ease;
+}
+
+.fq-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: transform 0.2s var(--fq-landing-ease), background-color 0.25s var(--fq-landing-ease),
+    color 0.25s var(--fq-landing-ease), box-shadow 0.25s var(--fq-landing-ease);
+}
+
+.fq-pill-btn:active {
+  transform: scale(0.97);
+}
