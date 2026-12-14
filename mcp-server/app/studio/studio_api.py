@@ -5,7 +5,6 @@ import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,7 +12,7 @@ from fastapi.responses import JSONResponse
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 
-from .admin_security import (
+from ..security.admin_security import (
     MCP_KEY_PREFIX,
     SCOPE_LEVELS,
     authenticate_user_session,
@@ -36,9 +35,9 @@ from .admin_security import (
     utc_stamp,
     verify_password,
 )
-from .database import database, parse_json_field, require_pg_uuid, row_dict
-from .mcp_openapi import tool_result_payload
-from .mcp_server import mcp
+from ..core.database import database, parse_json_field, require_pg_uuid, row_dict
+from ..mcp.mcp_openapi import tool_result_payload
+from ..mcp.mcp_server import mcp
 
 
 STUDIO_SESSION_COOKIE = "feeliq_studio_session"
@@ -266,7 +265,7 @@ async def signup(request: Request, payload: StudioSignup):
             "authenticated": True,
             "approval_status": "approved",
             "expires_at": expires_at,
-            "user": _public_user_dict(dict(row), settings),
+            "user": _public_user_dict(row_dict(row) or {}, settings),
         }
     )
     _set_studio_cookies(response, token, request)
@@ -326,7 +325,7 @@ async def login(request: Request, payload: StudioLogin):
         {
             "authenticated": True,
             "expires_at": expires_at,
-            "user": _public_user_dict(dict(row), settings),
+            "user": _public_user_dict(row_dict(row) or {}, settings),
         }
     )
     _set_studio_cookies(response, token, request)
@@ -390,7 +389,7 @@ async def studio_update_account(
                 params,
             )
             row = connection.execute("SELECT * FROM access.api_users WHERE id = %s", (user["id"],)).fetchone()
-        return {"user": _public_user_dict(dict(row))}
+        return {"user": _public_user_dict(row_dict(row) or {})}
     return {"user": _public_user_dict(user)}
 
 
@@ -476,11 +475,13 @@ async def create_studio_key(
     digest = key_digest(raw_key)
 
     with database() as connection:
-        active_row = connection.execute(
-            "SELECT COUNT(*) AS count FROM access.api_keys WHERE user_id = %s AND status = 'active'",
-            (user["id"],),
-        ).fetchone()
-        active_count = int(active_row["count"])
+        active_row = row_dict(
+            connection.execute(
+                "SELECT COUNT(*) AS count FROM access.api_keys WHERE user_id = %s AND status = 'active'",
+                (user["id"],),
+            ).fetchone()
+        )
+        active_count = int((active_row or {}).get("count", 0))
         if active_count >= max_keys:
             raise HTTPException(
                 status_code=403,
@@ -499,7 +500,7 @@ async def create_studio_key(
                FROM access.api_keys WHERE id = %s""",
             (key_id,),
         ).fetchone()
-    return {**dict(row), "api_key": raw_key}
+    return {**(row_dict(row) or {}), "api_key": raw_key}
 
 
 @router.patch("/keys/{key_id}", summary="Update an existing Studio API key's settings")
@@ -553,7 +554,7 @@ async def update_studio_key(
                FROM access.api_keys WHERE id = %s AND user_id = %s""",
             (key_id, user["id"]),
         ).fetchone()
-    return dict(updated)
+    return row_dict(updated) or {}
 
 
 @router.post("/keys/{key_id}/rotate", summary="Rotate an active Studio API key")
@@ -617,7 +618,7 @@ async def rotate_studio_key(
             (new_key_id,),
         ).fetchone()
     invalidate_auth_cache(key_id=key_id)
-    return {**dict(created), "api_key": raw_key, "rotated_from_id": key_id, "grace_hours": grace_hours}
+    return {**(row_dict(created) or {}), "api_key": raw_key, "rotated_from_id": key_id, "grace_hours": grace_hours}
 
 
 @router.post("/keys/{key_id}/revoke", summary="Revoke one of the developer's API keys")
@@ -770,10 +771,12 @@ async def studio_usage(
 
     where = "WHERE " + " AND ".join(clauses)
     with database() as connection:
-        total_row = connection.execute(
-            f"SELECT COUNT(*) AS total FROM telemetry.api_activity a {where}",
-            params,
-        ).fetchone()
+        total_row = row_dict(
+            connection.execute(
+                f"SELECT COUNT(*) AS total FROM telemetry.api_activity a {where}",
+                params,
+            ).fetchone()
+        )
         rows = connection.execute(
             f"""SELECT a.id, a.api_key_id, a.tool_name, a.success, a.duration_ms, a.created_at,
                        k.name AS key_name, k.key_prefix
@@ -784,7 +787,7 @@ async def studio_usage(
                 LIMIT %s OFFSET %s""",
             [*params, limit, offset],
         ).fetchall()
-    return {"total": int(total_row["total"]), "limit": limit, "offset": offset, "events": [dict(r) for r in rows]}
+    return {"total": int((total_row or {}).get("total", 0)), "limit": limit, "offset": offset, "events": [dict(r) for r in rows]}
 
 
 @router.get("/timetables", summary="List saved campus and developer timetables")

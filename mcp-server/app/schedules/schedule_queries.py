@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
-from .database import database, parse_json_field
+from ..core.database import database, parse_json_field
 from .schedule_parser import format_minutes, normalize_day, parse_time_point, sync_timetable_schedule
 
 
@@ -420,6 +419,8 @@ def build_campus_schedule_workbook(approved_only: bool = False) -> bytes:
 
     # Sheet 1: Timetables Overview
     ws_overview = wb.active
+    if ws_overview is None:
+        raise RuntimeError("Workbook has no active worksheet.")
     ws_overview.title = "Timetables Overview"
     with database() as connection:
         tt_rows = connection.execute(

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-import app.storage_backend as storage_backend
+import app.core.storage_backend as storage_backend
 
 
 def test_local_storage_roundtrip_and_path_traversal(monkeypatch, tmp_path):

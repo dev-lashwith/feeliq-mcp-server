@@ -2,23 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import uuid
 from pathlib import Path
 
-import cv2
 import pymupdf
 from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .admin_security import current_mcp_auth_info
-from .config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, OLLAMA_MODEL, PDF_RENDER_DPI, STORAGE_ROOT
-from .crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
-from .database import database, parse_json_field, require_pg_uuid
-from .grid import GridDetectionError, analyze_table_grid
-from .ollama_client import OllamaError, extract_page_entities
-from .page_analysis import (
+from ..security.admin_security import current_mcp_auth_info
+from ..core.config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, OLLAMA_MODEL, PDF_RENDER_DPI, STORAGE_ROOT
+from ..vision.crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
+from ..core.database import database, parse_json_field, require_pg_uuid
+from ..vision.grid import GridDetectionError, analyze_table_grid
+from ..vision.ollama_client import OllamaError, extract_page_entities
+from ..vision.page_analysis import (
     analyze_page_layout,
     extract_legend_from_page,
     extract_page_metadata_hints,
@@ -26,8 +24,8 @@ from .page_analysis import (
     normalize_page_extraction,
 )
 from .processing import extract_table_from_crop
-from .schedule_parser import sync_timetable_schedule
-from .storage_backend import (
+from ..schedules.schedule_parser import sync_timetable_schedule
+from ..core.storage_backend import (
     delete_document_assets,
     delete_object,
     object_key,
@@ -36,7 +34,7 @@ from .storage_backend import (
     save_bytes,
     save_cv_image,
 )
-from .validation import TableValidationError, validate_and_complete_table
+from ..vision.validation import TableValidationError, validate_and_complete_table
 
 
 router = APIRouter(prefix="/api")
@@ -124,16 +122,6 @@ def _get_timetable_row(timetable_id: str):
     if not row:
         raise HTTPException(status_code=404, detail="Timetable not found.")
     return row
-
-
-def _safe_remove_storage_dir(storage_dir: str, document_id: str | None = None) -> None:
-    if document_id:
-        delete_document_assets(document_id, storage_dir, storage_root=STORAGE_ROOT)
-        return
-    root = STORAGE_ROOT.resolve()
-    target = Path(storage_dir).resolve()
-    if target != root and root in target.parents and target.exists():
-        shutil.rmtree(target, ignore_errors=True)
 
 
 def _merge_metadata_defaults(existing: dict, hints: dict) -> dict:
@@ -444,14 +432,16 @@ async def delete_document(document_id: str) -> dict:
         ).fetchone()
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found.")
-        page_count = connection.execute(
+        page_row = connection.execute(
             "SELECT COUNT(*) AS count FROM core.pages WHERE document_id = %s", (document_id,)
-        ).fetchone()["count"]
-        timetable_count = connection.execute(
+        ).fetchone()
+        page_count = int(page_row["count"]) if page_row else 0
+        timetable_row = connection.execute(
             """SELECT COUNT(*) AS count FROM core.timetables t
                JOIN core.pages p ON p.id = t.page_id WHERE p.document_id = %s""",
             (document_id,),
-        ).fetchone()["count"]
+        ).fetchone()
+        timetable_count = int(timetable_row["count"]) if timetable_row else 0
         connection.execute("DELETE FROM core.documents WHERE id = %s", (document_id,))
     delete_document_assets(document_id, doc["storage_dir"], storage_root=STORAGE_ROOT)
     return {
@@ -472,12 +462,14 @@ async def delete_document(document_id: str) -> dict:
 async def delete_timetable(timetable_id: str) -> dict:
     row = _get_timetable_row(timetable_id)
     with database() as connection:
-        version_count = connection.execute(
+        version_row = connection.execute(
             "SELECT COUNT(*) AS count FROM core.timetable_versions WHERE timetable_id = %s", (timetable_id,)
-        ).fetchone()["count"]
-        extraction_count = connection.execute(
+        ).fetchone()
+        version_count = int(version_row["count"]) if version_row else 0
+        extraction_row = connection.execute(
             "SELECT COUNT(*) AS count FROM core.page_extractions WHERE timetable_id = %s", (timetable_id,)
-        ).fetchone()["count"]
+        ).fetchone()
+        extraction_count = int(extraction_row["count"]) if extraction_row else 0
         connection.execute("DELETE FROM core.timetables WHERE id = %s", (timetable_id,))
         connection.execute(
             "UPDATE core.pages SET crop_path = NULL, crop_json = NULL, crop_confidence = NULL, crop_status = 'not_found' WHERE id = %s",
@@ -674,10 +666,11 @@ async def extract_timetable(timetable_id: str) -> dict:
     except OllamaError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     with database() as connection:
-        version_number = connection.execute(
+        next_version_row = connection.execute(
             "SELECT COALESCE(MAX(version_number), 0) + 1 AS next FROM core.timetable_versions WHERE timetable_id = %s",
             (timetable_id,),
-        ).fetchone()["next"]
+        ).fetchone()
+        version_number = int(next_version_row["next"]) if next_version_row else 1
         connection.execute(
             """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json)
                VALUES (%s, %s, 'ai_original', 'unverified', %s, %s)""",
@@ -742,7 +735,11 @@ async def approve_timetable(timetable_id: str, payload: dict | None = Body(defau
         previous = _latest_version(connection, timetable_id)
         if not previous and not (payload and payload.get("table")):
             raise HTTPException(status_code=422, detail="Extract or save a timetable before approving it.")
-        raw = payload.get("table") if payload and payload.get("table") else parse_json_field(previous["table_json"])
+        if payload and payload.get("table"):
+            raw = payload["table"]
+        else:
+            assert previous is not None
+            raw = parse_json_field(previous["table_json"])
         try:
             checked, warnings = validate_and_complete_table(raw)
         except TableValidationError as error:
@@ -826,7 +823,7 @@ async def analyze_original_page(timetable_id: str) -> dict:
         )
         connection.execute(
             "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json) VALUES (%s, 'page_extraction', 'unverified', %s)",
-            (timetable_id, json.dumps({"model": OLLAMA_MODEL, "ocr_source": ocr_layout["source"]})),
+            (timetable_id, json.dumps({"model": OLLAMA_MODEL, "ocr_source": (ocr_layout or {}).get("source")})),
         )
     sync_timetable_schedule(timetable_id)
     return {"data": extraction, "confidence": confidence, "verification_status": "unverified",

@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 import pymupdf
 import pytest
 
-import app.database as database_module
-import app.document_api as document_api
-from app.main import app
+import app.core.database as database_module
+import app.documents.document_api as document_api
+from app.api.main import app
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def isolated_store(monkeypatch, tmp_path):
     monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
     monkeypatch.setattr(
-        "app.main.authenticate_mcp_key",
+        "app.api.main.authenticate_mcp_key",
         lambda _key: {"key_id": None, "user_id": None, "scope": "approve", "rate_limit_per_min": 100},
     )
 
@@ -81,7 +81,7 @@ def test_streamable_http_exposes_tools_and_reuses_saved_document_pipeline(isolat
         assert {"upload_pdf", "extract_timetable", "analyze_faculty_table", "approve_timetable"} <= tool_names
 
         pdf_data = base64.b64encode(make_pdf()).decode("ascii")
-        with patch("app.document_api.extract_table_from_crop", new_callable=AsyncMock) as extraction:
+        with patch("app.documents.document_api.extract_table_from_crop", new_callable=AsyncMock) as extraction:
             extraction.return_value = ({
                 "row_count": 1,
                 "column_count": 1,

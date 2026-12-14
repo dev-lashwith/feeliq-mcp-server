@@ -16,12 +16,12 @@ try:
     from psycopg.rows import dict_row
     from psycopg_pool import ConnectionPool
 except ImportError:  # pragma: no cover - optional when running offline SQLite tests without psycopg installed
-    ConnectionPool = None  # type: ignore[assignment]
-    dict_row = None  # type: ignore[assignment]
+    ConnectionPool = None
+    dict_row = None
 
 
 DATABASE_PATH = STORAGE_ROOT / "timetable_analyzer.sqlite3"
-MIGRATIONS_PATH = Path(__file__).resolve().parents[1] / "migrations"
+MIGRATIONS_PATH = Path(__file__).resolve().parents[2] / "migrations"
 _initialized = False
 _pg_pool: Any = None
 _pg_pool_dsn: str = ""

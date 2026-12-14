@@ -6,8 +6,8 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from .admin_api import router as admin_router
-from .admin_security import bootstrap_admin
-from .database import database, initialize_database
+from ..security.admin_security import bootstrap_admin
+from ..core.database import database, initialize_database
 
 
 @asynccontextmanager

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
-from .database import database, parse_json_field
+from ..core.database import database, parse_json_field
 
 
 _DAYS: dict[str, tuple[str, int]] = {
@@ -271,7 +270,7 @@ def parse_timetable_slots(
             start_str, _first_end, start_min, _first_end_min, first_label = col_times[c]
             end_col = c + cs - 1
             if end_col in col_times:
-                _, end_str, _, end_min, last_label = col_times[end_col]
+                _, end_str, _, end_min, _last_label = col_times[end_col]
                 slot_label = first_label if cs == 1 or end_col == c else f"{start_str}-{end_str}"
             else:
                 _, end_str, _, end_min, slot_label = col_times[c]

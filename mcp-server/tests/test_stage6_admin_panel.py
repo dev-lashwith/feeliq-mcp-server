@@ -1,14 +1,14 @@
 import json
-import re
 from pathlib import Path
+from typing import cast
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 import pytest
 
-import app.admin_api as admin_api
-import app.admin_main as admin_main
-import app.admin_security as admin_security
-import app.database as database_module
+import app.admin.admin_api as admin_api
+import app.admin.admin_main as admin_main
+import app.security.admin_security as admin_security
+import app.core.database as database_module
 
 
 def _run_coro(coro):
@@ -29,12 +29,21 @@ class _FakeClient:
         self.host = host
 
 
-class _FakeRequest:
+class _FakeRequestObj:
     def __init__(self, path: str = "/admin/login", method: str = "POST", headers=None, client_host: str = "127.0.0.1") -> None:
         self.url = _FakeURL(path)
         self.method = method
         self.headers = headers or {"user-agent": "pytest-admin"}
         self.client = _FakeClient(client_host)
+
+
+def _FakeRequest(
+    path: str = "/admin/login",
+    method: str = "POST",
+    headers=None,
+    client_host: str = "127.0.0.1",
+) -> Request:
+    return cast(Request, _FakeRequestObj(path=path, method=method, headers=headers, client_host=client_host))
 
 
 def _setup_db(monkeypatch, tmp_path):
@@ -51,7 +60,7 @@ def _setup_db(monkeypatch, tmp_path):
             ("root@localhost", "Root Admin", admin_security.hash_password("SuperAdminPass123!"), "superadmin"),
         )
         row = connection.execute("SELECT id, email, display_name, role FROM admin_users WHERE email = ?", ("root@localhost",)).fetchone()
-    return {**dict(row), "token_hash": "root-token"}
+    return {**(database_module.row_dict(row) or {}), "token_hash": "root-token"}
 
 
 def test_paginated_users_keys_and_user_edit(monkeypatch, tmp_path):
@@ -95,6 +104,7 @@ def test_key_live_policy_update_and_cache_invalidation(monkeypatch, tmp_path):
         )
     )
     first_auth = admin_security.authenticate_mcp_key(key["api_key"])
+    assert first_auth is not None
     assert first_auth["scope"] == "read"
     assert first_auth["rate_limit_per_min"] == 10
 
@@ -111,6 +121,7 @@ def test_key_live_policy_update_and_cache_invalidation(monkeypatch, tmp_path):
     assert updated["allowed_cidrs"] == "10.5.0.0/16"
 
     refreshed_auth = admin_security.authenticate_mcp_key(key["api_key"])
+    assert refreshed_auth is not None
     assert refreshed_auth["scope"] == "extract"
     assert refreshed_auth["rate_limit_per_min"] == 55
     assert refreshed_auth["allowed_cidrs"] == "10.5.0.0/16"
@@ -200,7 +211,7 @@ def test_admin_directory_lockouts_metrics_and_system_status(monkeypatch, tmp_pat
 
 def test_platform_controls_signup_approvals_quotas_and_doc_moderation(monkeypatch, tmp_path):
     import uuid
-    import app.studio_api as studio_api
+    import app.studio.studio_api as studio_api
 
     admin_ctx = _setup_db(monkeypatch, tmp_path)
     admin_security.invalidate_platform_settings_cache()

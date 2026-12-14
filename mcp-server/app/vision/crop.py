@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pymupdf
 
-from .config import MAX_PDF_PAGES, PDF_RENDER_DPI
+from ..core.config import MAX_PDF_PAGES, PDF_RENDER_DPI
 
 
 class CropDetectionError(ValueError):
@@ -111,10 +111,10 @@ def _candidate_score(
     bounds: tuple[int, int, int, int],
     text_words: list[dict] | None,
 ) -> float:
+    from .grid import GridDetectionError, analyze_table_grid
+
     x, y, width, height = bounds
     try:
-        from .grid import GridDetectionError, analyze_table_grid
-
         grid = analyze_table_grid(image[y : y + height, x : x + width])
         rows, columns = grid.row_count, grid.column_count
     except (GridDetectionError, ValueError):

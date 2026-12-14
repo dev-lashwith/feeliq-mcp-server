@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
-from .admin_security import (
+from ..security.admin_security import (
     ADMIN_SESSION_HOURS,
     MCP_KEY_PREFIX,
     audit_admin_action,
@@ -34,7 +34,7 @@ from .admin_security import (
     utc_stamp,
     verify_password,
 )
-from .config import (
+from ..core.config import (
     ADMIN_LOGIN_LOCKOUT_MINUTES,
     ADMIN_LOGIN_MAX_ATTEMPTS,
     AUTH_CACHE_TTL_SECONDS,
@@ -43,8 +43,8 @@ from .config import (
     STORAGE_ROOT,
     TRUST_PROXY_HEADERS,
 )
-from .database import database, database_health, is_postgres, require_pg_uuid, row_dict
-from .storage_backend import delete_document_assets, storage_mode
+from ..core.database import database, database_health, is_postgres, require_pg_uuid, row_dict
+from ..core.storage_backend import delete_document_assets, storage_mode
 
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -454,7 +454,10 @@ async def list_users(
         params.append(approval_status)
     where = "WHERE " + " AND ".join(clauses) if clauses else ""
     with database() as connection:
-        total = connection.execute(f"SELECT COUNT(*) AS total FROM access.api_users u {where}", params).fetchone()["total"]
+        total_row = row_dict(
+            connection.execute(f"SELECT COUNT(*) AS total FROM access.api_users u {where}", params).fetchone()
+        )
+        total = int((total_row or {}).get("total", 0))
         rows = connection.execute(
             f"""SELECT u.id, u.name, u.email, u.notes, u.role, u.approval_status,
                        u.max_keys, u.max_rate_limit_per_min, u.is_active, u.last_login_at,
@@ -560,7 +563,7 @@ async def update_user(user_id: str, payload: UserUpdate, admin: dict = Depends(_
     else:
         action = "api_user.updated"
     audit_admin_action(admin["id"], action, "api_user", user_id, admin_email=admin["email"])
-    return dict(updated)
+    return row_dict(updated) or {}
 
 
 @router.post("/users/{user_id}/approve", summary="Approve a pending Studio developer signup")
@@ -608,10 +611,13 @@ async def list_keys(
         params.extend([like, like, like, like, like])
     where = "WHERE " + " AND ".join(clauses) if clauses else ""
     with database() as connection:
-        total = connection.execute(
-            f"SELECT COUNT(*) AS total FROM access.api_keys k JOIN access.api_users u ON u.id = k.user_id {where}",
-            params,
-        ).fetchone()["total"]
+        total_row = row_dict(
+            connection.execute(
+                f"SELECT COUNT(*) AS total FROM access.api_keys k JOIN access.api_users u ON u.id = k.user_id {where}",
+                params,
+            ).fetchone()
+        )
+        total = int((total_row or {}).get("total", 0))
         rows = connection.execute(
             f"""SELECT k.id, k.user_id, u.name AS user_name, u.email AS user_email,
                        k.name, k.key_prefix, k.status, k.scope, k.rate_limit_per_min,
@@ -838,7 +844,7 @@ async def update_key(key_id: str, payload: KeyUpdate, admin: dict = Depends(_req
         ).fetchone()
     invalidate_auth_cache(key_id=key_id)
     audit_admin_action(admin["id"], "api_key.updated", "api_key", key_id, admin_email=admin["email"])
-    return dict(updated)
+    return row_dict(updated) or {}
 
 
 @router.post("/keys/{key_id}/revoke", summary="Revoke an MCP API key")
@@ -905,7 +911,10 @@ def _query_usage_rows(*, q: str, kind: str | None, success: int | None, limit: i
         params.extend([like, like, like])
     where = "WHERE " + " AND ".join(clauses) if clauses else ""
     with database() as connection:
-        total = connection.execute(f"SELECT COUNT(*) AS total FROM ({_USAGE_UNION_SQL}) AS combined {where}", params).fetchone()["total"]
+        total_row = row_dict(
+            connection.execute(f"SELECT COUNT(*) AS total FROM ({_USAGE_UNION_SQL}) AS combined {where}", params).fetchone()
+        )
+        total = int((total_row or {}).get("total", 0))
         rows = connection.execute(
             f"""SELECT event_id, event_kind, actor, key_prefix, action, success, duration_ms, created_at
                 FROM ({_USAGE_UNION_SQL}) AS combined {where}
@@ -1002,10 +1011,13 @@ async def list_admin_documents(
         params.extend([like, like, like])
     where = "WHERE " + " AND ".join(clauses) if clauses else ""
     with database() as connection:
-        total = connection.execute(
-            f"SELECT COUNT(*) AS total FROM core.documents d LEFT JOIN access.api_users u ON u.id = d.owner_user_id {where}",
-            params,
-        ).fetchone()["total"]
+        total_row = row_dict(
+            connection.execute(
+                f"SELECT COUNT(*) AS total FROM core.documents d LEFT JOIN access.api_users u ON u.id = d.owner_user_id {where}",
+                params,
+            ).fetchone()
+        )
+        total = int((total_row or {}).get("total", 0))
         rows = connection.execute(
             f"""SELECT d.id, d.filename, d.page_count, d.uploaded_at, d.owner_user_id,
                        u.name AS owner_name, u.email AS owner_email,
@@ -1059,10 +1071,14 @@ async def create_admin(payload: AdminUserCreate, admin: dict = Depends(_require_
         raise HTTPException(status_code=422, detail="Display name cannot be blank.")
     try:
         with database() as connection:
-            inserted = connection.execute(
-                "INSERT INTO access.admin_users(email, display_name, password_hash, role) VALUES (%s, %s, %s, %s) RETURNING id",
-                (email, display_name, hash_password(payload.password), payload.role),
-            ).fetchone()
+            inserted = row_dict(
+                connection.execute(
+                    "INSERT INTO access.admin_users(email, display_name, password_hash, role) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (email, display_name, hash_password(payload.password), payload.role),
+                ).fetchone()
+            )
+            if not inserted:
+                raise HTTPException(status_code=500, detail="Could not create admin user.")
             admin_id = inserted["id"]
             row = connection.execute(
                 """SELECT id, email, display_name, COALESCE(role, 'admin') AS role, is_active, created_at, last_login_at
@@ -1074,7 +1090,7 @@ async def create_admin(payload: AdminUserCreate, admin: dict = Depends(_require_
             raise HTTPException(status_code=409, detail="An admin account with that email already exists.") from error
         raise
     audit_admin_action(admin["id"], "admin_user.created", "admin_user", str(admin_id), admin_email=admin["email"])
-    return dict(row)
+    return row_dict(row) or {}
 
 
 @router.patch("/admins/{admin_id}", summary="Update or deactivate an administrator account")
@@ -1105,7 +1121,7 @@ async def update_admin(admin_id: int, payload: AdminUserUpdate, admin: dict = De
             (admin_id,),
         ).fetchone()
     audit_admin_action(admin["id"], "admin_user.updated", "admin_user", str(admin_id), admin_email=admin["email"])
-    return dict(updated)
+    return row_dict(updated) or {}
 
 
 @router.get("/security/lockouts", summary="List active brute-force login lockouts")
@@ -1140,26 +1156,30 @@ async def system_status(admin: dict = Depends(_require_admin)) -> dict:
     migrations_count = 0
     with database() as connection:
         if not is_postgres():
-            journal_mode = str(connection.execute("PRAGMA journal_mode").fetchone()[0])
-            migrations_count = int(connection.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0])
+            jm_row = row_dict(connection.execute("PRAGMA journal_mode").fetchone()) or {}
+            journal_mode = str(jm_row.get("journal_mode") or next(iter(jm_row.values()), journal_mode))
+            mig_row = row_dict(connection.execute("SELECT COUNT(*) AS count FROM schema_migrations").fetchone()) or {}
+            migrations_count = int(mig_row.get("count", 0))
         else:
             migrations_count = 1
-        doc_stats = connection.execute(
-            """SELECT
-                 (SELECT COUNT(*) FROM core.documents) AS documents,
-                 (SELECT COUNT(*) FROM core.timetables) AS timetables,
-                 (SELECT COUNT(*) FROM schedule.schedule_slots) AS schedule_slots,
-                 (SELECT COUNT(*) FROM access.api_users WHERE approval_status = 'pending') AS pending_users,
-                 (SELECT COUNT(*) FROM access.user_sessions WHERE expires_at > %s) AS active_studio_sessions""",
-            (now_iso,),
-        ).fetchone()
+        doc_stats = row_dict(
+            connection.execute(
+                """SELECT
+                     (SELECT COUNT(*) FROM core.documents) AS documents,
+                     (SELECT COUNT(*) FROM core.timetables) AS timetables,
+                     (SELECT COUNT(*) FROM schedule.schedule_slots) AS schedule_slots,
+                     (SELECT COUNT(*) FROM access.api_users WHERE approval_status = 'pending') AS pending_users,
+                     (SELECT COUNT(*) FROM access.user_sessions WHERE expires_at > %s) AS active_studio_sessions""",
+                (now_iso,),
+            ).fetchone()
+        ) or {}
     return {
         "database": {
             "backend": health.get("backend"),
             "storage_backend": storage_mode(),
             "journal_mode": journal_mode,
             "migrations_applied": migrations_count,
-            **dict(doc_stats),
+            **doc_stats,
         },
         "security": {
             "pepper_enabled": bool(MCP_KEY_PEPPER),

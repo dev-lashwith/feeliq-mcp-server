@@ -1,9 +1,11 @@
-from fastapi import HTTPException
+from typing import cast
+
+from fastapi import HTTPException, Request
 import pytest
 
-import app.admin_security as admin_security
-import app.database as database_module
-import app.studio_api as studio_api
+import app.security.admin_security as admin_security
+import app.core.database as database_module
+import app.studio.studio_api as studio_api
 
 
 def _run_coro(coro):
@@ -24,13 +26,22 @@ class _FakeClient:
         self.host = host
 
 
-class _FakeRequest:
+class _FakeRequestObj:
     def __init__(self, path: str = "/studio/api/login", method: str = "POST", headers=None, cookies=None) -> None:
         self.url = _FakeURL(path)
         self.method = method
         self.headers = headers or {"user-agent": "pytest-studio"}
         self.cookies = cookies or {}
         self.client = _FakeClient("127.0.0.1")
+
+
+def _FakeRequest(
+    path: str = "/studio/api/login",
+    method: str = "POST",
+    headers=None,
+    cookies=None,
+) -> Request:
+    return cast(Request, _FakeRequestObj(path=path, method=method, headers=headers, cookies=cookies))
 
 
 def _setup_db(monkeypatch, tmp_path):
@@ -264,7 +275,7 @@ def test_studio_session_csrf_account_update_and_playground(monkeypatch, tmp_path
 def test_mcp_api_metadata_and_legacy_html_removed():
     import json
     from pathlib import Path
-    import app.mcp_api_main as mcp_api_main
+    import app.mcp.mcp_api_main as mcp_api_main
 
     root_resp = _run_coro(mcp_api_main.mcp_landing_page())
     assert root_resp.status_code == 200
@@ -281,6 +292,6 @@ def test_mcp_api_metadata_and_legacy_html_removed():
     ):
         assert expected in route_paths
 
-    app_dir = Path(mcp_api_main.__file__).parent
+    app_dir = Path(mcp_api_main.__file__).resolve().parents[1]
     for legacy_file in ("index.html", "studio.html", "mcp_docs.html", "admin_dashboard.html"):
         assert not (app_dir / legacy_file).exists()

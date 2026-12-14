@@ -5,6 +5,7 @@ import io
 import re
 import shutil
 import subprocess
+from typing import Any
 
 import cv2
 import numpy as np
@@ -309,7 +310,7 @@ def _pair_subject_faculty(subject_lines: list[tuple[float, str]], faculty_names:
     return [(min(idx, len(subject_lines) - 1), name) for idx, name in enumerate(faculty_names)]
 
 
-def extract_legend_from_page(image: np.ndarray, ocr_layout: dict | None, crop_box: dict | None = None) -> dict:
+def extract_legend_from_page(image: np.ndarray | None, ocr_layout: dict | None, crop_box: dict | None = None) -> dict:
     """Deterministically extract subjects, faculty, batch relationships, and header metadata from ruled legends."""
     words = (ocr_layout or {}).get("words") or []
     full_text = str((ocr_layout or {}).get("text") or "")
@@ -557,7 +558,7 @@ def normalize_page_extraction(raw: object) -> dict:
         for item in value[:500]:
             if not isinstance(item, dict):
                 continue
-            cleaned = {field: " ".join(str(item.get(field) or "").split()) for field in fields}
+            cleaned: dict[str, Any] = {field: " ".join(str(item.get(field) or "").split()) for field in fields}
             identity = tuple(cleaned[field].casefold() for field in fields)
             if not any(identity) or identity in seen:
                 continue

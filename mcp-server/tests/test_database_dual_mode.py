@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import uuid
 
-import app.database as database_module
+import app.core.database as database_module
 
 
 def test_sqlite_sql_translator_preserves_string_literals_and_translates_schema():

@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi.responses import JSONResponse
 
-from .config import (
+from ..core.config import (
     ADMIN_BOOTSTRAP_EMAIL,
     ADMIN_BOOTSTRAP_PASSWORD,
     ADMIN_LOGIN_LOCKOUT_MINUTES,
@@ -25,7 +25,7 @@ from .config import (
     TRUST_PROXY_HEADERS,
     USER_SESSION_TTL_HOURS,
 )
-from .database import database, parse_json_field, require_pg_uuid, row_dict
+from ..core.database import database, parse_json_field, require_pg_uuid, row_dict
 
 
 PASSWORD_HASH_ROUNDS = 600_000
@@ -346,7 +346,7 @@ def check_mcp_rate_limit(key_id: str, key_limit: int | None = None) -> tuple[boo
                RETURNING request_count""",
             (key_id, bucket),
         ).fetchone()
-        count = int(row["request_count"])
+        count = int(row["request_count"]) if row else 1
         if bucket % 5 == 0 and count == 1:
             connection.execute("DELETE FROM telemetry.rate_limit_windows WHERE window_epoch < %s", (bucket - 2,))
     if count > limit:

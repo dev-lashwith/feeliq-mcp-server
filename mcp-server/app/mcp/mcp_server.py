@@ -9,15 +9,15 @@ import re
 import time
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal, TypeVar, overload
 from functools import wraps
 
 from fastapi import HTTPException
 from mcp.server.fastmcp import Context, FastMCP
 from starlette.datastructures import UploadFile
 
-from .config import MAX_UPLOAD_BYTES
-from .admin_security import current_mcp_key_id, current_mcp_key_scope, record_mcp_usage, scope_allows
+from ..core.config import MAX_UPLOAD_BYTES
+from ..security.admin_security import current_mcp_key_id, current_mcp_key_scope, record_mcp_usage, scope_allows
 
 
 mcp = FastMCP(
@@ -32,9 +32,20 @@ mcp = FastMCP(
 mcp_http_app = mcp.streamable_http_app()
 
 
-def track_mcp_tool(function=None, *, scope: str = "read"):
+F = TypeVar("F", bound=Callable[..., Any])
+
+
+@overload
+def track_mcp_tool(function: F, *, scope: str = "read") -> F: ...
+
+
+@overload
+def track_mcp_tool(function: None = None, *, scope: str = "read") -> Callable[[F], F]: ...
+
+
+def track_mcp_tool(function: F | None = None, *, scope: str = "read") -> F | Callable[[F], F]:
     """Enforce key scope and record per-key tool usage without storing documents or arguments."""
-    def decorator(fn):
+    def decorator(fn: F) -> F:
         @wraps(fn)
         async def tracked(*args, **kwargs):
             held_scope = current_mcp_key_scope.get()
@@ -57,7 +68,7 @@ def track_mcp_tool(function=None, *, scope: str = "read"):
                     except Exception:
                         logging.getLogger(__name__).exception("Could not record MCP tool usage.")
 
-        return tracked
+        return tracked  # type: ignore[return-value]
 
     if function is not None:
         return decorator(function)
@@ -104,23 +115,23 @@ def _decode_file(file_base64: str) -> bytes:
 
 
 async def _upload_pdf(data: bytes, filename: str, metadata: dict[str, str | None]) -> dict:
-    from .document_api import upload_document
+    from ..documents.document_api import upload_document
 
     file = UploadFile(file=BytesIO(data), filename=filename)
     return await _backend_call(upload_document, file=file, **metadata)
 
 
 async def _upload_image(data: bytes, filename: str, metadata: dict[str, str | None]) -> dict:
-    from .document_api import upload_image_document
+    from ..documents.document_api import upload_image_document
 
     file = UploadFile(file=BytesIO(data), filename=filename)
     return await _backend_call(upload_image_document, file=file, **metadata)
 
 
 async def _read_page_image(page_id: str, image_kind: Literal["source", "crop"]) -> dict:
-    from .config import STORAGE_ROOT
-    from .database import database, is_valid_uuid
-    from .storage_backend import read_bytes
+    from ..core.config import STORAGE_ROOT
+    from ..core.database import database, is_valid_uuid
+    from ..core.storage_backend import read_bytes
 
     if not is_valid_uuid(page_id):
         raise ValueError("Page not found.")
@@ -146,7 +157,7 @@ async def _read_page_image(page_id: str, image_kind: Literal["source", "crop"]) 
 @track_mcp_tool
 async def check_backend_status() -> dict:
     """Check whether the MCP API server can reach the configured local Ollama model service."""
-    from .ollama_client import ollama_status
+    from ..vision.ollama_client import ollama_status
 
     return await ollama_status()
 
@@ -155,7 +166,7 @@ async def check_backend_status() -> dict:
 @track_mcp_tool
 async def list_documents() -> dict:
     """List PDFs already stored by the Timetable Analyzer MCP API."""
-    from .document_api import list_documents as backend_list_documents
+    from ..documents.document_api import list_documents as backend_list_documents
 
     return await _backend_call(backend_list_documents)
 
@@ -164,7 +175,7 @@ async def list_documents() -> dict:
 @track_mcp_tool
 async def list_timetables() -> dict:
     """List saved timetable pages, crop review state, and verification status."""
-    from .document_api import list_timetables as backend_list_timetables
+    from ..documents.document_api import list_timetables as backend_list_timetables
 
     return await _backend_call(backend_list_timetables)
 
@@ -173,7 +184,7 @@ async def list_timetables() -> dict:
 @track_mcp_tool
 async def get_timetable(timetable_id: str) -> dict:
     """Get the saved timetable, source-page details, versions, and latest faculty extraction."""
-    from .document_api import get_timetable as backend_get_timetable
+    from ..documents.document_api import get_timetable as backend_get_timetable
 
     return await _backend_call(backend_get_timetable, timetable_id)
 
@@ -247,7 +258,7 @@ async def upload_image(
 @track_mcp_tool(scope="approve")
 async def delete_document(document_id: str) -> dict:
     """Delete a stored document along with its pages, timetables, versions, and files."""
-    from .document_api import delete_document as backend_delete_document
+    from ..documents.document_api import delete_document as backend_delete_document
 
     return await _backend_call(backend_delete_document, document_id)
 
@@ -256,7 +267,7 @@ async def delete_document(document_id: str) -> dict:
 @track_mcp_tool(scope="approve")
 async def delete_timetable(timetable_id: str) -> dict:
     """Delete a saved timetable, its extracted versions, and its faculty extractions."""
-    from .document_api import delete_timetable as backend_delete_timetable
+    from ..documents.document_api import delete_timetable as backend_delete_timetable
 
     return await _backend_call(backend_delete_timetable, timetable_id)
 
@@ -271,7 +282,7 @@ async def preview_image(
     section: str | None = None,
 ) -> dict:
     """Preview a detected crop and grid for an image or PDF without saving the source file."""
-    from .main import preview
+    from ..api.main import preview
 
     data = _decode_file(file_base64)
     safe_name = Path(filename.replace("\\", "/")).name or "timetable.png"
@@ -289,7 +300,7 @@ async def extract_image_or_pdf(
     section: str | None = None,
 ) -> dict:
     """Run the existing one-shot extraction on a base64-encoded timetable image or PDF without saving it."""
-    from .main import extract
+    from ..api.main import extract
 
     data = _decode_file(file_base64)
     safe_name = Path(filename.replace("\\", "/")).name or "timetable.pdf"
@@ -313,7 +324,7 @@ async def set_manual_crop(
     room: str | None = None,
 ) -> dict:
     """Save a reviewed crop for a page when automatic timetable detection missed it."""
-    from .document_api import CropCoordinates, save_manual_crop
+    from ..documents.document_api import CropCoordinates, save_manual_crop
 
     coordinates = CropCoordinates(
         x=x, y=y, width=width, height=height, class_name=class_name, stream=stream,
@@ -326,7 +337,7 @@ async def set_manual_crop(
 @track_mcp_tool(scope="extract")
 async def extract_timetable(timetable_id: str, ctx: Context | None = None) -> dict:
     """Run the saved crop through the existing grid and Ollama timetable extraction pipeline."""
-    from .document_api import extract_timetable as backend_extract_timetable
+    from ..documents.document_api import extract_timetable as backend_extract_timetable
 
     await _report_progress(ctx, 0.1, 1.0, "Running grid detection and cell transcription...")
     result = await _backend_call(backend_extract_timetable, timetable_id)
@@ -338,7 +349,7 @@ async def extract_timetable(timetable_id: str, ctx: Context | None = None) -> di
 @track_mcp_tool(scope="extract")
 async def analyze_faculty_table(timetable_id: str, ctx: Context | None = None) -> dict:
     """Analyze the complete original source page for subjects, faculty legends, relationships, and metadata."""
-    from .document_api import analyze_original_page
+    from ..documents.document_api import analyze_original_page
 
     await _report_progress(ctx, 0.1, 1.0, "Analyzing original source page legend and metadata...")
     result = await _backend_call(analyze_original_page, timetable_id)
@@ -354,7 +365,7 @@ async def save_timetable_corrections(
     metadata: dict[str, Any] | None = None,
 ) -> dict:
     """Save an edited timetable as a corrected, reviewable version."""
-    from .document_api import save_corrected_timetable
+    from ..documents.document_api import save_corrected_timetable
 
     return await _backend_call(save_corrected_timetable, timetable_id, {"table": table, "metadata": metadata})
 
@@ -367,7 +378,7 @@ async def approve_timetable(
     metadata: dict[str, Any] | None = None,
 ) -> dict:
     """Approve a reviewed timetable, optionally supplying the current edited table and metadata."""
-    from .document_api import approve_timetable as backend_approve_timetable
+    from ..documents.document_api import approve_timetable as backend_approve_timetable
 
     payload = {"table": table, "metadata": metadata} if table is not None or metadata is not None else None
     return await _backend_call(backend_approve_timetable, timetable_id, payload)
@@ -381,7 +392,7 @@ async def verify_faculty_extraction(
     data: dict[str, Any] | None = None,
 ) -> dict:
     """Mark the latest faculty extraction verified or needing review, optionally with reviewed data."""
-    from .document_api import verify_page_extraction
+    from ..documents.document_api import verify_page_extraction
 
     return await _backend_call(
         verify_page_extraction,
@@ -394,7 +405,7 @@ async def verify_faculty_extraction(
 @track_mcp_tool
 async def export_timetable(table: dict[str, Any]) -> dict:
     """Export the provided timetable data to an Excel workbook returned as base64."""
-    from .main import Table, export
+    from ..api.main import Table, export
 
     response = await _backend_call(export, Table.model_validate(table))
     workbook_bytes = b"".join([chunk async for chunk in response.body_iterator])
@@ -409,7 +420,7 @@ async def export_timetable(table: dict[str, Any]) -> dict:
 @track_mcp_tool(scope="extract")
 async def reindex_schedules() -> dict:
     """Normalize all extracted timetable versions into queryable schedule slots."""
-    from .schedule_queries import reindex_all_schedules
+    from ..schedules.schedule_queries import reindex_all_schedules
 
     return reindex_all_schedules()
 
@@ -430,7 +441,7 @@ async def query_timetable_slots(
     approved_only: bool = False,
 ) -> dict:
     """Filter normalized schedule slots by day, time window, semester, section, subject, room, or faculty."""
-    from .schedule_queries import query_schedule_slots
+    from ..schedules.schedule_queries import query_schedule_slots
 
     return query_schedule_slots(
         day=day,
@@ -456,7 +467,7 @@ async def find_free_faculty(
     verified_only: bool = False,
 ) -> dict:
     """Find faculty members with no scheduled class during the given day and time window."""
-    from .schedule_queries import find_free_faculty as query_free_faculty
+    from ..schedules.schedule_queries import find_free_faculty as query_free_faculty
 
     return query_free_faculty(day=day, start_time=start_time, end_time=end_time, verified_only=verified_only)
 
@@ -469,7 +480,7 @@ async def find_free_rooms(
     end_time: str | None = None,
 ) -> dict:
     """Find classrooms and labs not booked during the given day and time window."""
-    from .schedule_queries import find_free_rooms as query_free_rooms
+    from ..schedules.schedule_queries import find_free_rooms as query_free_rooms
 
     return query_free_rooms(day=day, start_time=start_time, end_time=end_time)
 
@@ -478,7 +489,7 @@ async def find_free_rooms(
 @track_mcp_tool
 async def get_faculty_schedule(faculty_query: str, day: str | None = None) -> dict:
     """Return a faculty member's weekly (or single-day) schedule and total scheduled hours."""
-    from .schedule_queries import get_faculty_schedule as query_faculty_schedule
+    from ..schedules.schedule_queries import get_faculty_schedule as query_faculty_schedule
 
     return query_faculty_schedule(faculty_query=faculty_query, day=day)
 
@@ -487,7 +498,7 @@ async def get_faculty_schedule(faculty_query: str, day: str | None = None) -> di
 @track_mcp_tool
 async def get_weekly_workload_audit(approved_only: bool = False) -> dict:
     """Summarize total weekly sessions and teaching hours per faculty member across stored timetables."""
-    from .schedule_queries import weekly_workload_audit
+    from ..schedules.schedule_queries import weekly_workload_audit
 
     return weekly_workload_audit(approved_only=approved_only)
 
@@ -496,7 +507,7 @@ async def get_weekly_workload_audit(approved_only: bool = False) -> dict:
 @track_mcp_tool(scope="read")
 async def detect_schedule_clashes(approved_only: bool = False) -> dict:
     """Detect faculty double-bookings, room/lab collisions, and unmapped subject slots across timetables."""
-    from .schedule_queries import detect_schedule_clashes as run_clash_audit
+    from ..schedules.schedule_queries import detect_schedule_clashes as run_clash_audit
 
     return run_clash_audit(approved_only=approved_only)
 
@@ -505,7 +516,7 @@ async def detect_schedule_clashes(approved_only: bool = False) -> dict:
 @track_mcp_tool(scope="read")
 async def export_campus_schedule_report(approved_only: bool = False) -> dict:
     """Export a consolidated multi-sheet Excel report covering timetables, schedule slots, workload, and clashes."""
-    from .schedule_queries import build_campus_schedule_workbook
+    from ..schedules.schedule_queries import build_campus_schedule_workbook
 
     workbook_bytes = build_campus_schedule_workbook(approved_only=approved_only)
     filename = "campus_schedule_approved.xlsx" if approved_only else "campus_schedule_report.xlsx"
@@ -519,7 +530,7 @@ async def export_campus_schedule_report(approved_only: bool = False) -> dict:
 @mcp.resource("timetable://list")
 async def resource_timetable_list() -> str:
     """List saved timetables and verification state."""
-    from .document_api import list_timetables as backend_list_timetables
+    from ..documents.document_api import list_timetables as backend_list_timetables
 
     return json.dumps(await _backend_call(backend_list_timetables), indent=2)
 
@@ -527,7 +538,7 @@ async def resource_timetable_list() -> str:
 @mcp.resource("timetable://{timetable_id}")
 async def resource_timetable_snapshot(timetable_id: str) -> str:
     """Read a saved timetable snapshot, latest table version, and legend extraction."""
-    from .document_api import get_timetable as backend_get_timetable
+    from ..documents.document_api import get_timetable as backend_get_timetable
 
     return json.dumps(await _backend_call(backend_get_timetable, timetable_id), indent=2)
 
@@ -535,7 +546,7 @@ async def resource_timetable_snapshot(timetable_id: str) -> str:
 @mcp.resource("schedule://clashes")
 def resource_schedule_clashes() -> str:
     """Live JSON audit of faculty clashes, room collisions, and unmapped slots."""
-    from .schedule_queries import detect_schedule_clashes as run_clash_audit
+    from ..schedules.schedule_queries import detect_schedule_clashes as run_clash_audit
 
     return json.dumps(run_clash_audit(), indent=2)
 
@@ -543,7 +554,7 @@ def resource_schedule_clashes() -> str:
 @mcp.resource("schedule://workload")
 def resource_schedule_workload() -> str:
     """Live JSON audit of faculty weekly sessions and teaching hours."""
-    from .schedule_queries import weekly_workload_audit
+    from ..schedules.schedule_queries import weekly_workload_audit
 
     return json.dumps(weekly_workload_audit(), indent=2)
 

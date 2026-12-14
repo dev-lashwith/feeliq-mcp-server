@@ -4,7 +4,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "minicpm-v4.6:latest").strip() or "minicpm-v4.6:latest"
@@ -22,7 +22,7 @@ MAX_IMAGE_PIXELS = 40_000_000
 PDF_RENDER_DPI = int(os.getenv("PDF_RENDER_DPI", "200"))
 MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "100"))
 STORAGE_ROOT = Path(
-    os.getenv("TIMETABLE_STORAGE_DIR", str(Path(__file__).resolve().parents[1] / "data"))
+    os.getenv("TIMETABLE_STORAGE_DIR", str(Path(__file__).resolve().parents[2] / "data"))
 ).expanduser().resolve()
 ADMIN_BOOTSTRAP_EMAIL = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "").strip().lower()
 ADMIN_BOOTSTRAP_PASSWORD = os.getenv("ADMIN_BOOTSTRAP_PASSWORD", "")
