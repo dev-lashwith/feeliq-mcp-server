@@ -263,11 +263,41 @@ def _ensure_sqlite_schema_parity(connection: sqlite3.Connection) -> None:
                 connection.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}")
 
 
+def _ensure_postgres_schema_parity(pool: Any) -> None:
+    """Keep legacy PostgreSQL deployments aligned with runtime SQL column expectations."""
+    with pool.connection() as pg_conn:
+        try:
+            pg_conn.execute(
+                """DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'access'
+                          AND table_name = 'admin_login_attempts'
+                          AND column_name = 'failed_count'
+                    ) AND NOT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'access'
+                          AND table_name = 'admin_login_attempts'
+                          AND column_name = 'failures'
+                    ) THEN
+                        ALTER TABLE access.admin_login_attempts RENAME COLUMN failed_count TO failures;
+                    END IF;
+                END $$;"""
+            )
+            pg_conn.commit()
+        except Exception:
+            pg_conn.rollback()
+            raise
+
+
 def initialize_database() -> None:
     """Ensure the configured database backend is initialized."""
     global _initialized
     if is_postgres():
-        _get_pg_pool()
+        pool = _get_pg_pool()
+        if not _initialized:
+            _ensure_postgres_schema_parity(pool)
         _initialized = True
         return
     if _initialized:

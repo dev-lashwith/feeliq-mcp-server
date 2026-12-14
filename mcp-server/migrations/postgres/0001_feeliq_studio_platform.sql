@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS access.admin_sessions (
 
 CREATE TABLE IF NOT EXISTS access.admin_login_attempts (
     attempt_key TEXT PRIMARY KEY,
-    failed_count INTEGER NOT NULL DEFAULT 0,
+    failures INTEGER NOT NULL DEFAULT 0,
     first_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     locked_until TIMESTAMPTZ
