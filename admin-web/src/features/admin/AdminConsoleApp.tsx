@@ -110,6 +110,7 @@ export function AdminConsoleApp() {
   const globalSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [metrics, setMetrics] = useState<AdminMetricsResponse | null>(null);
+  const [recentActivities, setRecentActivities] = useState<AdminActivityEvent[]>([]);
   const [overviewLoading, setOverviewLoading] = useState(false);
 
   // Users state
@@ -159,11 +160,50 @@ export function AdminConsoleApp() {
   const [systemStatus, setSystemStatus] = useState<AdminSystemStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
 
+  // Keep latest pagination and filter state in a ref so callbacks keep stable identities
+  // and never re-trigger initial bootstrap or bypass search debouncing.
+  const queryRef = useRef({
+    usersPage,
+    userSearch,
+    userStatusFilter,
+    userApprovalFilter,
+    keysPage,
+    keySearch,
+    keyStatusFilter,
+    keyScopeFilter,
+    activitiesPage,
+    usageSearch,
+    usageKindFilter,
+    usageSuccessFilter,
+    docsPage,
+    docSearch,
+  });
+  queryRef.current = {
+    usersPage,
+    userSearch,
+    userStatusFilter,
+    userApprovalFilter,
+    keysPage,
+    keySearch,
+    keyStatusFilter,
+    keyScopeFilter,
+    activitiesPage,
+    usageSearch,
+    usageKindFilter,
+    usageSuccessFilter,
+    docsPage,
+    docSearch,
+  };
+
   const loadMetrics = useCallback(async () => {
     setOverviewLoading(true);
     try {
-      const data = await getAdminMetrics();
-      setMetrics(data);
+      const [metricsData, recentData] = await Promise.all([
+        getAdminMetrics(),
+        listAdminUsage({ limit: 6, offset: 0 }),
+      ]);
+      setMetrics(metricsData);
+      setRecentActivities(recentData.activities);
     } finally {
       setOverviewLoading(false);
     }
@@ -173,11 +213,12 @@ export function AdminConsoleApp() {
     async (opts?: { page?: number; q?: string; status?: string; approval?: string }) => {
       setUsersLoading(true);
       try {
-        const targetPage = opts?.page ?? usersPage;
+        const current = queryRef.current;
+        const targetPage = opts?.page ?? current.usersPage;
         const data = await listAdminUsers({
-          q: (opts?.q ?? userSearch).trim(),
-          status: opts?.status ?? userStatusFilter,
-          approval_status: opts?.approval ?? userApprovalFilter,
+          q: (opts?.q ?? current.userSearch).trim(),
+          status: opts?.status ?? current.userStatusFilter,
+          approval_status: opts?.approval ?? current.userApprovalFilter,
           limit: PAGE_SIZE,
           offset: (targetPage - 1) * PAGE_SIZE,
         });
@@ -187,18 +228,19 @@ export function AdminConsoleApp() {
         setUsersLoading(false);
       }
     },
-    [usersPage, userSearch, userStatusFilter, userApprovalFilter]
+    []
   );
 
   const loadKeys = useCallback(
     async (opts?: { page?: number; q?: string; status?: string; scope?: string }) => {
       setKeysLoading(true);
       try {
-        const targetPage = opts?.page ?? keysPage;
+        const current = queryRef.current;
+        const targetPage = opts?.page ?? current.keysPage;
         const data = await listAdminKeys({
-          q: (opts?.q ?? keySearch).trim(),
-          status: opts?.status ?? keyStatusFilter,
-          scope: opts?.scope ?? keyScopeFilter,
+          q: (opts?.q ?? current.keySearch).trim(),
+          status: opts?.status ?? current.keyStatusFilter,
+          scope: opts?.scope ?? current.keyScopeFilter,
           limit: PAGE_SIZE,
           offset: (targetPage - 1) * PAGE_SIZE,
         });
@@ -208,18 +250,19 @@ export function AdminConsoleApp() {
         setKeysLoading(false);
       }
     },
-    [keysPage, keySearch, keyStatusFilter, keyScopeFilter]
+    []
   );
 
   const loadUsage = useCallback(
     async (opts?: { page?: number; q?: string; kind?: string; success?: string }) => {
       setActivitiesLoading(true);
       try {
-        const targetPage = opts?.page ?? activitiesPage;
+        const current = queryRef.current;
+        const targetPage = opts?.page ?? current.activitiesPage;
         const data = await listAdminUsage({
-          q: (opts?.q ?? usageSearch).trim(),
-          kind: opts?.kind ?? usageKindFilter,
-          success: opts?.success ?? usageSuccessFilter,
+          q: (opts?.q ?? current.usageSearch).trim(),
+          kind: opts?.kind ?? current.usageKindFilter,
+          success: opts?.success ?? current.usageSuccessFilter,
           limit: PAGE_SIZE,
           offset: (targetPage - 1) * PAGE_SIZE,
         });
@@ -229,16 +272,17 @@ export function AdminConsoleApp() {
         setActivitiesLoading(false);
       }
     },
-    [activitiesPage, usageSearch, usageKindFilter, usageSuccessFilter]
+    []
   );
 
   const loadDocuments = useCallback(
     async (opts?: { page?: number; q?: string }) => {
       setDocsLoading(true);
       try {
-        const targetPage = opts?.page ?? docsPage;
+        const current = queryRef.current;
+        const targetPage = opts?.page ?? current.docsPage;
         const data = await listAdminDocuments({
-          q: (opts?.q ?? docSearch).trim(),
+          q: (opts?.q ?? current.docSearch).trim(),
           limit: PAGE_SIZE,
           offset: (targetPage - 1) * PAGE_SIZE,
         });
@@ -248,7 +292,7 @@ export function AdminConsoleApp() {
         setDocsLoading(false);
       }
     },
-    [docsPage, docSearch]
+    []
   );
 
   const loadSecurityAndStatus = useCallback(async () => {
@@ -276,14 +320,28 @@ export function AdminConsoleApp() {
     setPlatformSettings(res.settings);
   }, []);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (opts?: { resetPages?: boolean }) => {
+    const pageOverride = opts?.resetPages ? { page: 1 } : undefined;
+    if (opts?.resetPages) {
+      setUsersPage(1);
+      setKeysPage(1);
+      setActivitiesPage(1);
+      setDocsPage(1);
+      queryRef.current = {
+        ...queryRef.current,
+        usersPage: 1,
+        keysPage: 1,
+        activitiesPage: 1,
+        docsPage: 1,
+      };
+    }
     const [meRes] = await Promise.all([
       getAdminMe(),
       loadMetrics(),
-      loadUsers({ page: 1 }),
-      loadKeys({ page: 1 }),
-      loadUsage({ page: 1 }),
-      loadDocuments({ page: 1 }),
+      loadUsers(pageOverride),
+      loadKeys(pageOverride),
+      loadUsage(pageOverride),
+      loadDocuments(pageOverride),
       loadSecurityAndStatus(),
       loadSettings(),
     ]);
@@ -314,7 +372,7 @@ export function AdminConsoleApp() {
         if (!active) return;
         setAdminConfigured(status.admin_configured);
         if (getStoredAdminToken()) {
-          await loadAll();
+          await loadAll({ resetPages: true });
         }
       } catch (err) {
         if (!active) return;
@@ -349,9 +407,24 @@ export function AdminConsoleApp() {
 
   // Debounced search effects for Users, Keys, Usage, Documents after sign-in
   const userSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keySearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const usageSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const docSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (userSearchTimerRef.current) clearTimeout(userSearchTimerRef.current);
+      if (keySearchTimerRef.current) clearTimeout(keySearchTimerRef.current);
+      if (usageSearchTimerRef.current) clearTimeout(usageSearchTimerRef.current);
+      if (docSearchTimerRef.current) clearTimeout(docSearchTimerRef.current);
+    };
+  }, []);
+
   const handleUsersSearchChange = (value: string) => {
     setUserSearch(value);
     setUsersPage(1);
+    queryRef.current.userSearch = value;
+    queryRef.current.usersPage = 1;
     if (userSearchTimerRef.current) clearTimeout(userSearchTimerRef.current);
     userSearchTimerRef.current = setTimeout(() => {
       loadUsers({ page: 1, q: value }).catch((err) =>
@@ -360,10 +433,11 @@ export function AdminConsoleApp() {
     }, 240);
   };
 
-  const keySearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleKeysSearchChange = (value: string) => {
     setKeySearch(value);
     setKeysPage(1);
+    queryRef.current.keySearch = value;
+    queryRef.current.keysPage = 1;
     if (keySearchTimerRef.current) clearTimeout(keySearchTimerRef.current);
     keySearchTimerRef.current = setTimeout(() => {
       loadKeys({ page: 1, q: value }).catch((err) =>
@@ -372,10 +446,11 @@ export function AdminConsoleApp() {
     }, 240);
   };
 
-  const usageSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleUsageSearchChange = (value: string) => {
     setUsageSearch(value);
     setActivitiesPage(1);
+    queryRef.current.usageSearch = value;
+    queryRef.current.activitiesPage = 1;
     if (usageSearchTimerRef.current) clearTimeout(usageSearchTimerRef.current);
     usageSearchTimerRef.current = setTimeout(() => {
       loadUsage({ page: 1, q: value }).catch((err) =>
@@ -384,10 +459,11 @@ export function AdminConsoleApp() {
     }, 240);
   };
 
-  const docSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleDocsSearchChange = (value: string) => {
     setDocSearch(value);
     setDocsPage(1);
+    queryRef.current.docSearch = value;
+    queryRef.current.docsPage = 1;
     if (docSearchTimerRef.current) clearTimeout(docSearchTimerRef.current);
     docSearchTimerRef.current = setTimeout(() => {
       loadDocuments({ page: 1, q: value }).catch((err) =>
@@ -447,7 +523,7 @@ export function AdminConsoleApp() {
         initialError={authError}
         onSuccess={async (loginRes) => {
           setAuthError("");
-          await loadAll();
+          await loadAll({ resetPages: true });
           setMe(loginRes.admin);
           notify("success", "Signed in", loginRes.admin.email);
         }}
@@ -590,7 +666,7 @@ export function AdminConsoleApp() {
       {activeTab === "overview" ? (
         <OverviewTab
           metrics={metrics}
-          recentActivities={activities}
+          recentActivities={recentActivities}
           loading={overviewLoading}
           onRefresh={handleRefreshAll}
           onViewUsage={() => setActiveTab("usage")}
@@ -611,6 +687,8 @@ export function AdminConsoleApp() {
           onStatusFilterChange={(status) => {
             setUserStatusFilter(status);
             setUsersPage(1);
+            queryRef.current.userStatusFilter = status;
+            queryRef.current.usersPage = 1;
             loadUsers({ page: 1, status }).catch((err) =>
               notify("error", "Failed to filter users", err instanceof Error ? err.message : undefined)
             );
@@ -618,12 +696,15 @@ export function AdminConsoleApp() {
           onApprovalFilterChange={(approval) => {
             setUserApprovalFilter(approval);
             setUsersPage(1);
+            queryRef.current.userApprovalFilter = approval;
+            queryRef.current.usersPage = 1;
             loadUsers({ page: 1, approval }).catch((err) =>
               notify("error", "Failed to filter users", err instanceof Error ? err.message : undefined)
             );
           }}
           onPageChange={(nextPage) => {
             setUsersPage(nextPage);
+            queryRef.current.usersPage = nextPage;
             loadUsers({ page: nextPage }).catch((err) =>
               notify("error", "Failed to load page", err instanceof Error ? err.message : undefined)
             );
@@ -649,6 +730,8 @@ export function AdminConsoleApp() {
           onStatusFilterChange={(status) => {
             setKeyStatusFilter(status);
             setKeysPage(1);
+            queryRef.current.keyStatusFilter = status;
+            queryRef.current.keysPage = 1;
             loadKeys({ page: 1, status }).catch((err) =>
               notify("error", "Failed to filter keys", err instanceof Error ? err.message : undefined)
             );
@@ -656,12 +739,15 @@ export function AdminConsoleApp() {
           onScopeFilterChange={(scope) => {
             setKeyScopeFilter(scope);
             setKeysPage(1);
+            queryRef.current.keyScopeFilter = scope;
+            queryRef.current.keysPage = 1;
             loadKeys({ page: 1, scope }).catch((err) =>
               notify("error", "Failed to filter keys", err instanceof Error ? err.message : undefined)
             );
           }}
           onPageChange={(nextPage) => {
             setKeysPage(nextPage);
+            queryRef.current.keysPage = nextPage;
             loadKeys({ page: nextPage }).catch((err) =>
               notify("error", "Failed to load page", err instanceof Error ? err.message : undefined)
             );
@@ -687,6 +773,8 @@ export function AdminConsoleApp() {
           onKindFilterChange={(kind) => {
             setUsageKindFilter(kind);
             setActivitiesPage(1);
+            queryRef.current.usageKindFilter = kind;
+            queryRef.current.activitiesPage = 1;
             loadUsage({ page: 1, kind }).catch((err) =>
               notify("error", "Failed to filter usage", err instanceof Error ? err.message : undefined)
             );
@@ -694,12 +782,15 @@ export function AdminConsoleApp() {
           onSuccessFilterChange={(success) => {
             setUsageSuccessFilter(success);
             setActivitiesPage(1);
+            queryRef.current.usageSuccessFilter = success;
+            queryRef.current.activitiesPage = 1;
             loadUsage({ page: 1, success }).catch((err) =>
               notify("error", "Failed to filter usage", err instanceof Error ? err.message : undefined)
             );
           }}
           onPageChange={(nextPage) => {
             setActivitiesPage(nextPage);
+            queryRef.current.activitiesPage = nextPage;
             loadUsage({ page: nextPage }).catch((err) =>
               notify("error", "Failed to load page", err instanceof Error ? err.message : undefined)
             );
@@ -724,6 +815,7 @@ export function AdminConsoleApp() {
           onSearchChange={handleDocsSearchChange}
           onPageChange={(nextPage) => {
             setDocsPage(nextPage);
+            queryRef.current.docsPage = nextPage;
             loadDocuments({ page: nextPage }).catch((err) =>
               notify("error", "Failed to load documents", err instanceof Error ? err.message : undefined)
             );
@@ -734,7 +826,7 @@ export function AdminConsoleApp() {
             );
           }}
           onMutated={async () => {
-            await Promise.all([loadDocuments(), loadSecurityAndStatus(), loadUsage()]);
+            await Promise.all([loadMetrics(), loadDocuments(), loadSecurityAndStatus(), loadUsage()]);
           }}
           onNotify={notify}
         />
