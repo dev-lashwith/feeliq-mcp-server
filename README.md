@@ -49,6 +49,7 @@ The platform exposes two FastAPI services that share the same transactional data
 ## Technology Stack
 
 - **API & MCP Server:** Python 3.12+, FastAPI, Starlette, and the official `mcp` SDK (`FastMCP` Streamable HTTP)
+- **Web Frontend:** Zero-build responsive HTML/CSS/JS interfaces, including the landing page and admin control panel with accessible keyboard-navigable dropdowns
 - **Database:** **Supabase PostgreSQL 17** via `psycopg[binary,pool]`, using a `ConnectionPool` configured with `prepare_threshold=None` and `sslmode=require` for Supavisor transaction pooling. Automatically falls back to local **SQLite WAL**.
 - **Object Storage:** **Supabase Storage** (`timetable-files` private bucket via the `httpx` REST API), with automatic local filesystem fallback under `TIMETABLE_STORAGE_DIR`
 - **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`) with configurable thread concurrency (`OLLAMA_CONCURRENCY`), PyMuPDF (`pymupdf`) for positioned digital PDF word mapping, and optional Tesseract OCR fallback
@@ -119,7 +120,21 @@ cd mcp-server
 uvicorn app.admin_main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Open `http://localhost:8001` to sign in, approve pending developer signups, configure platform policies, moderate documents, and manage API users, keys, and audit logs.
+Or run either service directly from the repository root without activating the virtual environment:
+
+```powershell
+.\mcp-server\.venv\Scripts\python.exe -m uvicorn app.mcp_api_main:app --app-dir mcp-server --host 127.0.0.1 --port 8000
+.\mcp-server\.venv\Scripts\python.exe -m uvicorn app.admin_main:app --app-dir mcp-server --host 127.0.0.1 --port 8001
+```
+
+Open `http://127.0.0.1:8001` (or `http://localhost:8001`) to sign in, create API users, and issue or revoke MCP API keys.
+
+---
+
+## Web Interfaces
+
+- **Public Landing Page (`http://127.0.0.1:8000/`, `mcp-server/app/index.html`):** Responsive overview of the Timetable Analyzer MCP server across desktop, tablet, and mobile viewports, with direct navigation to Swagger documentation at `/mcp/docs`.
+- **Admin Dashboard (`http://127.0.0.1:8001/`, `mcp-server/app/admin_dashboard.html`):** Responsive control plane with overview telemetry, API user and scoped-key management, audit logs, security and admin controls, document moderation, and platform settings. Includes keyboard-accessible dropdowns and mobile-friendly layouts.
 
 ---
 
@@ -344,7 +359,15 @@ Local settings are loaded from `mcp-server/.env` (see `mcp-server/.env.example`)
 | `ADMIN_BOOTSTRAP_EMAIL` | unset | Initial administrator email for the Admin Console (`:8001`). |
 | `ADMIN_BOOTSTRAP_PASSWORD` | unset | Initial administrator password (at least 12 characters). |
 
-The server enforces an upload limit of **20 MB** and a maximum decoded image size of **40 megapixels**.
+Docker Compose port and bind overrides (root `.env`, see `.env.example`):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MCP_API_BIND_ADDRESS` | `127.0.0.1` | Host interface bound by `mcp-api` (`0.0.0.0` for LAN access). |
+| `MCP_API_PORT` | `8000` | Host port mapped to `mcp-api`. |
+| `ADMIN_PORT` | `8001` | Host port mapped to `admin-api` on `127.0.0.1`. |
+
+Upload limits enforced by the server: **20 MB** max upload size and **40 megapixels** max decoded image size.
 
 ---
 

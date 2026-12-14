@@ -27,6 +27,7 @@
       --amber-soft:#fff7eb;
       --red:#b42318;
       --red-soft:#feeceb;
+      --focus-ring:0 0 0 3px rgba(0,74,173,.18);
       --shadow:0 1px 3px rgba(6,6,6,.03),0 10px 30px rgba(0,74,173,.05);
       --sans:"Poppins",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
       --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -38,10 +39,33 @@
     button{cursor:pointer}
     a{color:inherit}
     .hidden{display:none!important}
-    ::-webkit-scrollbar{width:7px;height:7px}
-    ::-webkit-scrollbar-track{background:transparent}
-    ::-webkit-scrollbar-thumb{background:#d4dce9;border-radius:999px}
-    ::-webkit-scrollbar-thumb:hover{background:#b8c4d9}
+    :focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
+    /* Custom Accessible Dropdowns */
+    .ui-select{position:relative;display:block;width:100%;min-width:0}
+    .ui-select-native{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;margin:0;z-index:-1}
+    .ui-select-trigger{width:100%;min-height:42px;padding:9px 36px 9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font-size:inherit;line-height:1.35;position:relative;transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+    .ui-select-trigger:hover:not(:disabled){border-color:#b6c8e8;background:#fbfcff}
+    .ui-select-trigger:focus-visible{outline:none;border-color:var(--teal);box-shadow:var(--focus-ring)}
+    .ui-select-trigger[aria-expanded="true"]{border-color:var(--teal);box-shadow:var(--focus-ring);background:var(--surface)}
+    .ui-select-trigger:disabled{background:#f4f6fa;color:var(--muted);border-color:var(--line);cursor:not-allowed}
+    .ui-select-label{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+    .ui-select-label.is-placeholder{color:var(--muted)}
+    .ui-select-chevron{position:absolute;right:12px;top:50%;width:16px;height:16px;margin-top:-8px;color:var(--muted);pointer-events:none;transition:transform .18s ease,color .16s ease}
+    .ui-select-trigger[aria-expanded="true"] .ui-select-chevron{transform:rotate(180deg);color:var(--teal)}
+    .ui-select-compact .ui-select-trigger{min-height:38px;padding:8px 32px 8px 11px;font-size:12.5px}
+    .ui-select-compact .ui-select-chevron{right:10px;width:14px;height:14px;margin-top:-7px}
+    .ui-select-menu{position:fixed;z-index:80;margin:0;padding:6px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);max-height:260px;overflow-y:auto;overscroll-behavior:contain;display:none}
+    .ui-select-menu.open{display:block}
+    .ui-select-option{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:9px 10px;border-radius:8px;font-size:13px;line-height:1.35;color:var(--ink);cursor:pointer;user-select:none;transition:background-color .12s ease,color .12s ease}
+    .ui-select-option-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ui-select-option-check{flex:0 0 15px;width:15px;height:15px;opacity:0;color:var(--teal)}
+    .ui-select-option.is-active{background:#f2f6fd}
+    .ui-select-option:hover:not(.is-disabled){background:#f2f6fd}
+    .ui-select-option[aria-selected="true"]{background:var(--teal-soft);color:var(--teal);font-weight:650}
+    .ui-select-option[aria-selected="true"] .ui-select-option-check{opacity:1}
+    .ui-select-option.is-disabled{color:#94a7ad;cursor:not-allowed;background:transparent}
+    .ui-select-empty{padding:10px 12px;font-size:12.5px;color:var(--muted)}
 
     /* Login */
     .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 18% 12%,rgba(0,74,173,.09) 0,transparent 42%),radial-gradient(circle at 82% 85%,rgba(255,165,31,.15) 0,transparent 40%),var(--bg)}
@@ -233,7 +257,16 @@
     .toast.show{opacity:1;transform:translateY(0)}
 
     @media(max-width:1200px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-grid{grid-template-columns:1fr}.priv-pill{display:none}}
-    @media(max-width:860px){.app-shell{height:auto;overflow:visible;grid-template-columns:1fr}.main{height:auto;overflow:visible}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:12px}.sidebar .nav-label,.side-foot{display:none}.nav-list{display:flex;overflow-x:auto;gap:4px}.nav-btn{white-space:nowrap;width:auto}.topbar{padding:0 14px}.top-crumb{display:none}.content{padding:18px 14px 36px;overflow:visible}.hero-total{text-align:left}}
+    @media(max-width:700px){
+      .topbar{min-height:60px;padding:0 14px}
+      .top-actions{gap:8px}
+      .view-head{align-items:stretch;flex-direction:column;gap:14px}
+      .view-actions{width:100%}
+      .view-actions .btn{flex:1 1 130px}
+      .table-tools{flex-direction:column;align-items:stretch}
+      .table-tools .ui-select{width:100%;flex:1 1 auto}
+      .modal-actions .btn{flex:1 1 auto;min-height:44px}
+    }
   </style>
 </head>
 <body>
@@ -1036,6 +1069,309 @@
         } catch (error) { byId("passwordFormError").textContent = error.message; }
       });
       initialize();
+    })();
+  </script>
+  <script>
+    (() => {
+      const CHEVRON_SVG = '<svg class="ui-select-chevron" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5.5 7.75L10 12.25L14.5 7.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const CHECK_SVG = '<svg class="ui-select-option-check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      const instances = [];
+
+      function closeAll(except = null) {
+        for (const inst of instances) {
+          if (inst !== except && inst.isOpen) inst.close(false);
+        }
+      }
+
+      function enhanceSelect(select) {
+        if (select.dataset.uiEnhanced) return;
+        select.dataset.uiEnhanced = "1";
+
+        const wrapper = document.createElement("div");
+        wrapper.className = "ui-select" + (select.closest(".table-tools") ? " ui-select-compact" : "");
+        select.parentNode.insertBefore(wrapper, select);
+        wrapper.appendChild(select);
+        select.classList.add("ui-select-native");
+        select.tabIndex = -1;
+        select.setAttribute("aria-hidden", "true");
+
+        const trigger = document.createElement("button");
+        trigger.type = "button";
+        trigger.className = "ui-select-trigger";
+        trigger.setAttribute("aria-haspopup", "listbox");
+        trigger.setAttribute("aria-expanded", "false");
+        const menuId = `${select.id || "select"}-listbox-${instances.length}`;
+        trigger.setAttribute("aria-controls", menuId);
+        const labelEl = document.querySelector(`label[for="${select.id}"]`);
+        if (labelEl) {
+          if (!labelEl.id) labelEl.id = `${select.id}-label`;
+          trigger.setAttribute("aria-labelledby", labelEl.id);
+          labelEl.addEventListener("click", e => {
+            e.preventDefault();
+            if (!select.disabled) trigger.focus();
+          });
+        } else if (select.getAttribute("aria-label")) {
+          trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+        }
+        trigger.innerHTML = `<span class="ui-select-label"></span>${CHEVRON_SVG}`;
+        const triggerText = trigger.querySelector(".ui-select-label");
+
+        const menu = document.createElement("ul");
+        menu.id = menuId;
+        menu.className = "ui-select-menu";
+        menu.setAttribute("role", "listbox");
+        if (labelEl) menu.setAttribute("aria-labelledby", labelEl.id);
+        else if (select.getAttribute("aria-label")) menu.setAttribute("aria-label", select.getAttribute("aria-label"));
+
+        wrapper.appendChild(trigger);
+        wrapper.appendChild(menu);
+
+        let activeIndex = -1;
+        let typeQuery = "";
+        let typeTimer = null;
+
+        const inst = {
+          isOpen: false,
+          wrapper,
+          trigger,
+          menu,
+          select,
+          sync,
+          open,
+          close
+        };
+
+        function optionItems() {
+          return Array.from(menu.querySelectorAll(".ui-select-option"));
+        }
+
+        function setActive(index) {
+          const items = optionItems();
+          items.forEach((el, i) => el.classList.toggle("is-active", i === index));
+          activeIndex = index;
+          if (index >= 0 && items[index]) {
+            trigger.setAttribute("aria-activedescendant", items[index].id);
+            items[index].scrollIntoView({ block: "nearest" });
+          } else {
+            trigger.removeAttribute("aria-activedescendant");
+          }
+        }
+
+        function sync() {
+          const opts = Array.from(select.options);
+          const selectedOpt = opts.find(o => o.selected) || opts[0];
+          trigger.disabled = !!select.disabled;
+          if (selectedOpt) {
+            triggerText.textContent = selectedOpt.textContent;
+            triggerText.classList.toggle("is-placeholder", selectedOpt.value === "" && selectedOpt.disabled);
+          } else {
+            triggerText.textContent = "No options available";
+            triggerText.classList.add("is-placeholder");
+          }
+
+          menu.innerHTML = "";
+          if (!opts.length) {
+            const empty = document.createElement("li");
+            empty.className = "ui-select-empty";
+            empty.textContent = "No options available";
+            menu.appendChild(empty);
+            return;
+          }
+
+          opts.forEach((opt, idx) => {
+            const li = document.createElement("li");
+            li.id = `${menuId}-opt-${idx}`;
+            li.className = "ui-select-option" + (opt.disabled ? " is-disabled" : "");
+            li.setAttribute("role", "option");
+            li.setAttribute("aria-selected", opt.selected ? "true" : "false");
+            if (opt.disabled) li.setAttribute("aria-disabled", "true");
+            li.dataset.value = opt.value;
+            li.dataset.index = String(idx);
+
+            const txt = document.createElement("span");
+            txt.className = "ui-select-option-text";
+            txt.textContent = opt.textContent;
+            li.appendChild(txt);
+            li.insertAdjacentHTML("beforeend", CHECK_SVG);
+
+            li.addEventListener("pointerenter", () => {
+              if (!opt.disabled) setActive(idx);
+            });
+            li.addEventListener("click", e => {
+              e.stopPropagation();
+              if (opt.disabled) return;
+              choose(idx);
+            });
+            menu.appendChild(li);
+          });
+        }
+
+        function positionMenu() {
+          const rect = trigger.getBoundingClientRect();
+          const pad = 8;
+          const gap = 6;
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const spaceBelow = vh - rect.bottom - pad - gap;
+          const spaceAbove = rect.top - pad - gap;
+          const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+          const maxH = Math.max(120, Math.min(260, openUp ? spaceAbove : spaceBelow));
+
+          const menuWidth = Math.min(Math.max(rect.width, 176), vw - pad * 2);
+          const left = Math.max(pad, Math.min(rect.left, vw - menuWidth - pad));
+
+          menu.style.width = `${menuWidth}px`;
+          menu.style.left = `${left}px`;
+          menu.style.maxHeight = `${maxH}px`;
+
+          if (openUp) {
+            menu.style.top = "auto";
+            menu.style.bottom = `${vh - rect.top + gap}px`;
+          } else {
+            menu.style.bottom = "auto";
+            menu.style.top = `${rect.bottom + gap}px`;
+          }
+        }
+
+        function open() {
+          if (select.disabled || inst.isOpen) return;
+          closeAll(inst);
+          sync();
+          inst.isOpen = true;
+          menu.classList.add("open");
+          trigger.setAttribute("aria-expanded", "true");
+          positionMenu();
+          const selectedIdx = Array.from(select.options).findIndex(o => o.selected && !o.disabled);
+          const firstEnabled = Array.from(select.options).findIndex(o => !o.disabled);
+          setActive(selectedIdx >= 0 ? selectedIdx : firstEnabled);
+        }
+
+        function close(restoreFocus = false) {
+          if (!inst.isOpen) return;
+          inst.isOpen = false;
+          menu.classList.remove("open");
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.removeAttribute("aria-activedescendant");
+          if (restoreFocus) trigger.focus();
+        }
+
+        function choose(idx) {
+          const opt = select.options[idx];
+          if (!opt || opt.disabled) return;
+          const changed = select.selectedIndex !== idx;
+          select.selectedIndex = idx;
+          if (changed) {
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          sync();
+          close(true);
+        }
+
+        function moveActive(step) {
+          const opts = Array.from(select.options);
+          if (!opts.length) return;
+          let idx = activeIndex;
+          for (let tries = 0; tries < opts.length; tries++) {
+            idx = (idx + step + opts.length) % opts.length;
+            if (!opts[idx].disabled) {
+              setActive(idx);
+              return;
+            }
+          }
+        }
+
+        trigger.addEventListener("click", e => {
+          e.stopPropagation();
+          if (inst.isOpen) close(false);
+          else open();
+        });
+
+        trigger.addEventListener("keydown", e => {
+          const opts = Array.from(select.options);
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            if (!inst.isOpen) open();
+            else moveActive(1);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            if (!inst.isOpen) open();
+            else moveActive(-1);
+          } else if (e.key === "Home" && inst.isOpen) {
+            e.preventDefault();
+            const first = opts.findIndex(o => !o.disabled);
+            if (first >= 0) setActive(first);
+          } else if (e.key === "End" && inst.isOpen) {
+            e.preventDefault();
+            for (let i = opts.length - 1; i >= 0; i--) {
+              if (!opts[i].disabled) { setActive(i); break; }
+            }
+          } else if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (!inst.isOpen) open();
+            else if (activeIndex >= 0) choose(activeIndex);
+          } else if (e.key === "Escape" && inst.isOpen) {
+            e.preventDefault();
+            e.stopPropagation();
+            close(true);
+          } else if (e.key === "Tab" && inst.isOpen) {
+            close(false);
+          } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (!inst.isOpen) open();
+            clearTimeout(typeTimer);
+            typeQuery += e.key.toLowerCase();
+            typeTimer = setTimeout(() => { typeQuery = ""; }, 500);
+            const match = opts.findIndex(o => !o.disabled && o.textContent.trim().toLowerCase().startsWith(typeQuery));
+            if (match >= 0) setActive(match);
+          }
+        });
+
+        select.addEventListener("change", sync);
+        select.addEventListener("invalid", e => {
+          e.preventDefault();
+          trigger.focus();
+        });
+
+        const form = select.closest("form");
+        if (form) {
+          form.addEventListener("reset", () => requestAnimationFrame(sync));
+        }
+
+        const dialog = select.closest("dialog");
+        if (dialog) {
+          dialog.addEventListener("close", () => close(false));
+          dialog.addEventListener("cancel", e => {
+            if (inst.isOpen) {
+              e.preventDefault();
+              close(true);
+            }
+          });
+        }
+
+        const observer = new MutationObserver(() => sync());
+        observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+
+        sync();
+        instances.push(inst);
+      }
+
+      document.querySelectorAll("select").forEach(enhanceSelect);
+
+      document.addEventListener("click", e => {
+        for (const inst of instances) {
+          if (inst.isOpen && !inst.wrapper.contains(e.target)) {
+            inst.close(false);
+          }
+        }
+      });
+
+      window.addEventListener("resize", () => closeAll());
+      window.addEventListener("scroll", e => {
+        for (const inst of instances) {
+          if (inst.isOpen && !inst.menu.contains(e.target)) {
+            inst.close(false);
+          }
+        }
+      }, true);
     })();
   </script>
 </body>
