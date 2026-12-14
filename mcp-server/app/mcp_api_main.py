@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp.exceptions import ToolError
 
@@ -110,28 +110,21 @@ async def whoami() -> dict:
     }
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-async def mcp_landing_page() -> HTMLResponse:
-    page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
-    return HTMLResponse(page)
+@app.get("/", include_in_schema=False)
+async def mcp_landing_page() -> JSONResponse:
+    return JSONResponse(
+        {
+            "service": "timetable-analyzer-mcp-api",
+            "ui": "nextjs-web",
+            "openapi": "/openapi.json",
+            "health": "/health",
+        }
+    )
 
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon() -> FileResponse:
     return FileResponse(Path(__file__).with_name("assets") / "feeliq-emblem.png", media_type="image/png")
-
-
-@app.get("/mcp/docs", response_class=HTMLResponse, summary="MCP server documentation")
-async def mcp_documentation() -> HTMLResponse:
-    page = Path(__file__).with_name("mcp_docs.html").read_text(encoding="utf-8")
-    return HTMLResponse(page)
-
-
-@app.get("/studio", response_class=HTMLResponse, include_in_schema=False)
-@app.get("/studio/login", response_class=HTMLResponse, include_in_schema=False)
-async def studio_portal() -> HTMLResponse:
-    page = Path(__file__).with_name("studio.html").read_text(encoding="utf-8")
-    return HTMLResponse(page)
 
 
 @app.get("/openapi.json", summary="OpenAPI description of the MCP tools", include_in_schema=False)

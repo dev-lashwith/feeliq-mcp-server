@@ -18,6 +18,10 @@ def isolated_store(monkeypatch, tmp_path):
     monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
     monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
+    monkeypatch.setattr(
+        "app.main.authenticate_mcp_key",
+        lambda _key: {"key_id": None, "user_id": None, "scope": "approve", "rate_limit_per_min": 100},
+    )
 
 
 def make_pdf() -> bytes:
@@ -40,7 +44,10 @@ def read_event_stream(response) -> dict:
 
 
 def post_rpc(client, payload: dict, session_id: str | None = None):
-    headers = {"Accept": "application/json, text/event-stream"}
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Authorization": "Bearer test-key",
+    }
     if session_id:
         headers["Mcp-Session-Id"] = session_id
     return client.post("/mcp", json=payload, headers=headers)

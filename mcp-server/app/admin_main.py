@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import JSONResponse
 
 from .admin_api import router as admin_router
 from .admin_security import bootstrap_admin
@@ -45,7 +44,12 @@ async def admin_health() -> dict:
     return {"status": "ok", "service": "admin"}
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-async def dashboard() -> HTMLResponse:
-    page = Path(__file__).with_name("admin_dashboard.html").read_text(encoding="utf-8")
-    return HTMLResponse(page)
+@app.get("/", include_in_schema=False)
+async def dashboard() -> JSONResponse:
+    return JSONResponse(
+        {
+            "service": "timetable-analyzer-admin-api",
+            "ui": "nextjs-admin-web",
+            "health": "/admin/health",
+        }
+    )

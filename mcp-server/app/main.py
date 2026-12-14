@@ -8,8 +8,7 @@ from pathlib import Path
 import cv2
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
@@ -329,17 +328,15 @@ async def export(table: Table) -> StreamingResponse:
     )
 
 
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-async def mcp_landing_page() -> HTMLResponse:
-    page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
-    return HTMLResponse(page)
-
-
-@app.get("/mcp/docs", response_class=HTMLResponse, summary="MCP server documentation")
-async def mcp_documentation() -> HTMLResponse:
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="Timetable Analyzer API - Swagger UI",
+@app.get("/", include_in_schema=False)
+async def mcp_landing_page() -> JSONResponse:
+    return JSONResponse(
+        {
+            "service": "timetable-analyzer-api",
+            "ui": "nextjs-web",
+            "openapi": "/openapi.json",
+            "health": "/health",
+        }
     )
 
 

@@ -261,31 +261,26 @@ def test_studio_session_csrf_account_update_and_playground(monkeypatch, tmp_path
     assert forbidden_tool.value.status_code == 403
 
 
-def test_studio_html_and_navigation_dom_integrity():
-    import re
+def test_mcp_api_metadata_and_legacy_html_removed():
+    import json
     from pathlib import Path
     import app.mcp_api_main as mcp_api_main
 
-    studio_resp = _run_coro(mcp_api_main.studio_portal())
-    assert studio_resp.status_code == 200
-    html = studio_resp.body.decode("utf-8")
-    assert "#004aad" in html
-    assert "#ffa51f" in html
-    assert "Poppins" in html
-    assert "/studio/api/login" in html
-    assert "/studio/api/signup" in html
-    assert "/studio/api/keys" in html
-    assert "/studio/api/playground/run" in html
+    root_resp = _run_coro(mcp_api_main.mcp_landing_page())
+    assert root_resp.status_code == 200
+    assert json.loads(root_resp.body.decode("utf-8"))["ui"] == "nextjs-web"
 
-    # Every getElementById(...) referenced in inline JS must exist in HTML.
-    ids = set(re.findall(r'id="([^"]+)"', html))
-    referenced_ids = set(re.findall(r'getElementById\("([^"]+)"\)', html))
-    missing_ids = sorted(referenced_ids - ids)
-    assert not missing_ids, f"Missing DOM IDs referenced by studio.html JS: {missing_ids}"
+    route_paths = {getattr(route, "path", "") for route in mcp_api_main.app.routes}
+    for expected in (
+        "/studio/api/login",
+        "/studio/api/signup",
+        "/studio/api/keys",
+        "/studio/api/playground/run",
+        "/openapi.json",
+        "/health",
+    ):
+        assert expected in route_paths
 
-    # Verify landing page and docs link to /studio cleanly.
     app_dir = Path(mcp_api_main.__file__).parent
-    index_html = (app_dir / "index.html").read_text(encoding="utf-8")
-    docs_html = (app_dir / "mcp_docs.html").read_text(encoding="utf-8")
-    assert 'href="/studio"' in index_html
-    assert 'href="/studio"' in docs_html
+    for legacy_file in ("index.html", "studio.html", "mcp_docs.html", "admin_dashboard.html"):
+        assert not (app_dir / legacy_file).exists()

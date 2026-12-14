@@ -7,7 +7,7 @@ import pytest
 
 import app.admin_security as admin_security
 import app.database as database_module
-from app.mcp_api_main import mcp_documentation, openapi_document, require_mcp_api_key
+from app.mcp_api_main import mcp_landing_page, openapi_document, require_mcp_api_key
 from app.mcp_server import (
     approve_timetable,
     audit_campus_schedules,
@@ -124,20 +124,12 @@ def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, t
     upload_props = schema["paths"]["/mcp/tools/upload_pdf"]["post"]["requestBody"]["content"]["application/json"]["schema"]["properties"]
     assert "ctx" not in upload_props
     assert schema["x-mcp"]["toolCount"] == 26
+    assert schema["x-mcp"]["endpoint"] == "/mcp"
+    assert "/mcp/tools/list_timetables" in schema["paths"]
 
-    docs_resp = _run_coro(mcp_documentation())
-    docs_html = docs_resp.body.decode("utf-8")
-    assert docs_resp.status_code == 200
-    for marker in (
-        "swagger-ui",
-        "/openapi.json",
-        "Timetable Analyzer MCP API - OpenAPI",
-        "/assets/feeliq-logo.png",
-        "26 MCP Tools",
-        "4 MCP Resources",
-        "audit_campus_schedules",
-    ):
-        assert marker in docs_html
+    root_resp = _run_coro(mcp_landing_page())
+    assert root_resp.status_code == 200
+    assert json.loads(root_resp.body.decode("utf-8"))["ui"] == "nextjs-web"
 
 
 def test_rest_tool_call_handles_missing_mcp_request_context(monkeypatch):

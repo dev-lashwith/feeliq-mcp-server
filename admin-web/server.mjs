@@ -229,7 +229,7 @@ export function terminateChildProcess(child, signal = "SIGTERM", graceMs = 1000)
   }
   child.kill(signal);
   const timer = setTimeout(() => {
-    if (!child.killed && child.exitCode === null && child.signalCode === null) {
+    if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGKILL");
     }
   }, graceMs);
@@ -286,7 +286,6 @@ export function createShutdownHandler({
       publicServer?.closeAllConnections?.();
       if (
         nextChild &&
-        !nextChild.killed &&
         nextChild.exitCode === null &&
         nextChild.signalCode === null
       ) {

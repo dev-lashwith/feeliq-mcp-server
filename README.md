@@ -96,10 +96,7 @@ cd mcp-server
 uvicorn app.mcp_api_main:app --reload --port 8000
 ```
 
-Available URLs:
-- Landing page: `http://localhost:8000/`
-- Developer Studio: `http://localhost:8000/studio`
-- MCP API Reference & Terminal Playground: `http://localhost:8000/mcp/docs`
+Backend API & MCP endpoints on `:8000`:
 - OpenAPI 3.1 JSON: `http://localhost:8000/openapi.json`
 - MCP Streamable HTTP endpoint: `http://localhost:8000/mcp`
 - Health check: `http://localhost:8000/health`
@@ -114,7 +111,7 @@ cd mcp-server
 uvicorn app.admin_main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-Open `http://localhost:8001` to sign in, approve pending developer signups, configure platform policies, moderate documents, and manage API users/keys/audit logs.
+Starts the Admin REST backend on `http://127.0.0.1:8001` (used by `admin-web` to sign in, approve pending developer signups, configure platform policies, moderate documents, and manage API users/keys/audit logs).
 
 ### 4. Start the Next.js Web & Admin Frontends (`:3000` and `:3001`)
 

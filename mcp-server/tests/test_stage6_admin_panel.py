@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -186,14 +187,15 @@ def test_admin_directory_lockouts_metrics_and_system_status(monkeypatch, tmp_pat
     health = _run_coro(admin_main.admin_health())
     assert health == {"status": "ok", "service": "admin"}
 
-    # Verify admin_dashboard.html bindings have zero missing DOM IDs and FeelIQ V10 tokens.
-    html = (Path(__file__).resolve().parents[1] / "app" / "admin_dashboard.html").read_text(encoding="utf-8")
-    html_ids = set(re.findall(r'id="([^"]+)"', html))
-    js_ids = set(re.findall(r'byId\("([^"]+)"\)', html))
-    assert not sorted(js_ids - html_ids)
-    assert "#004aad" in html
-    assert "#ffa51f" in html
-    assert "Poppins" in html
+    # Legacy monolithic admin_dashboard.html is removed; root returns JSON service metadata.
+    dash_resp = _run_coro(admin_main.dashboard())
+    assert dash_resp.status_code == 200
+    assert json.loads(dash_resp.body.decode("utf-8")) == {
+        "service": "timetable-analyzer-admin-api",
+        "ui": "nextjs-admin-web",
+        "health": "/admin/health",
+    }
+    assert not (Path(__file__).resolve().parents[1] / "app" / "admin_dashboard.html").exists()
 
 
 def test_platform_controls_signup_approvals_quotas_and_doc_moderation(monkeypatch, tmp_path):

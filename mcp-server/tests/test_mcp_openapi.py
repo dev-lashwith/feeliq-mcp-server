@@ -44,18 +44,17 @@ def test_openapi_document_lists_every_tool(client):
     assert client.get("/docs").status_code == 404
     landing = client.get("/")
     assert landing.status_code == 200
-    assert "FeelIQ Technologies" in landing.text
-    assert "/assets/feeliq-logo.png" in landing.text
-    assert 'href="/mcp/docs"' in landing.text
-    assert "MCP-API Docs" in landing.text
-    assert "openAnalyzerModal" not in landing.text
+    assert landing.json() == {
+        "service": "timetable-analyzer-mcp-api",
+        "ui": "nextjs-web",
+        "openapi": "/openapi.json",
+        "health": "/health",
+    }
     assert client.get("/assets/feeliq-logo.png").status_code == 200
     assert client.get("/assets/feeliq-emblem.png").status_code == 200
-    docs = client.get("/mcp/docs")
-    assert docs.status_code == 200
-    assert "swagger-ui" in docs.text
-    assert "/openapi.json" in docs.text
-    assert "Timetable Analyzer MCP API - OpenAPI" in docs.text
+    assert client.get("/favicon.ico").status_code == 200
+    assert client.get("/mcp/docs").status_code == 404
+    assert client.get("/studio").status_code == 404
 
 
 def test_auth_check_requires_api_key(client):
