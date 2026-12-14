@@ -97,15 +97,18 @@ def test_ai_extraction_and_corrected_approval_versions_are_kept_separately():
     assert snapshot["version"]["verification_status"] == "approved"
 
 
-def test_whole_page_extraction_returns_only_faculty_and_keeps_review_state():
+def test_whole_page_extraction_preserves_legend_and_keeps_review_state():
     uploaded = upload_pdf(make_pdf()).json()
     timetable_id = uploaded["pages"][0]["timetable_id"]
     model_result = {
-        "subjects": [{"name": "Databases", "code": "CS401", "confidence": 0.91, "evidence": "CS401 Databases"}],
+        "subjects": [{"name": "Databases", "code": "CS401", "abbreviation": "DBMS", "confidence": 0.91, "evidence": "CS401 Databases"}],
         "faculty": [{"name": "R. Kumar", "abbreviation": "RK", "confidence": 0.86, "evidence": "RK - R. Kumar"}],
-        "relationships": [{"subject_name": "Databases", "subject_code": "CS401", "faculty_name": "R. Kumar",
-                           "faculty_abbreviation": "RK", "confidence": 0.8, "evidence": "CS401 — RK"}],
-        "page_details": [],
+        "relationships": [{"subject_name": "Databases", "subject_code": "CS401", "subject_abbreviation": "DBMS",
+                           "faculty_name": "R. Kumar", "faculty_abbreviation": "RK", "batch": "", "room": "B12",
+                           "confidence": 0.8, "evidence": "CS401 — RK"}],
+        "page_details": [{"class_name": "Year 2", "stream": "Computing", "section": "A", "semester": "4",
+                          "academic_session": "2026-2027", "room": "B12", "department": "CSE",
+                          "class_teacher": "R. Kumar", "confidence": 0.9, "evidence": "Year 2"}],
     }
     with patch("app.document_api.extract_page_entities", new_callable=AsyncMock) as analyze:
         analyze.return_value = model_result
@@ -113,21 +116,21 @@ def test_whole_page_extraction_returns_only_faculty_and_keeps_review_state():
     assert response.status_code == 200
     result = response.json()
     assert result["source_page"] == 1
-    assert result["data"]["subjects"] == []
-    assert result["data"]["relationships"] == []
-    assert result["data"]["page_details"] == []
+    assert result["data"]["subjects"][0]["code"] == "CS401"
+    assert result["data"]["relationships"][0]["faculty_abbreviation"] == "RK"
+    assert result["data"]["page_details"][0]["academic_session"] == "2026-2027"
     assert result["data"]["faculty"][0]["abbreviation"] == "RK"
     assert result["verification_status"] == "unverified"
-    assert result["prompt_version"] == "faculty-only-v1"
+    assert result["prompt_version"] == "full-page-v2"
     assert analyze.await_args.args[1]["layout"]["width"] > 0
 
     verified = asyncio.run(request("POST", f"/api/timetables/{timetable_id}/page-extraction/verify",
                                    json={"verification_status": "verified", "data": result["data"]}))
     assert verified.status_code == 200
-    assert verified.json()["data"]["subjects"] == []
+    assert verified.json()["data"]["subjects"][0]["verification_status"] == "verified"
     assert verified.json()["data"]["faculty"][0]["verification_status"] == "verified"
     saved = asyncio.run(request("GET", f"/api/timetables/{timetable_id}")).json()
-    assert saved["page_extraction"]["prompt_version"] == "faculty-only-v1"
+    assert saved["page_extraction"]["prompt_version"] == "full-page-v2"
 
 
 def test_uncropped_pdf_page_can_be_manually_cropped():

@@ -7,17 +7,27 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp.exceptions import ToolError
 
-from .admin_security import authenticate_mcp_key, current_mcp_key_id
+from .admin_security import (
+    authenticate_mcp_key,
+    check_mcp_rate_limit,
+    current_mcp_auth_info,
+    current_mcp_key_id,
+    current_mcp_key_scope,
+    enforce_mcp_bearer_auth,
+    get_platform_settings,
+)
 from .config import CORS_ALLOWED_ORIGINS
 from .database import initialize_database
+from .document_api import get_page_crop as backend_get_page_crop
+from .document_api import get_page_image as backend_get_page_image
 from .mcp_openapi import build_openapi_schema, tool_result_payload
 from .mcp_server import mcp, mcp_http_app
 from .ollama_client import ollama_status
+from .studio_api import router as studio_router
 
 
 @asynccontextmanager
@@ -54,29 +64,22 @@ async def require_mcp_api_key(request, call_next):
     protected = (
         path == "/mcp"
         or path == "/mcp/auth-check"
+        or path == "/mcp/whoami"
         or path.startswith("/mcp/tools/")
+        or path.startswith("/api/pages/")
     )
-    if protected and request.method != "OPTIONS":
-        scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not credential.strip():
-            return JSONResponse(
-                {"detail": "A valid MCP API key is required in the Authorization: Bearer header."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        authenticated = await asyncio.to_thread(authenticate_mcp_key, credential.strip())
-        if not authenticated:
-            return JSONResponse(
-                {"detail": "MCP API key is invalid, expired, revoked, or assigned to a suspended user."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        context_token = current_mcp_key_id.set(authenticated["key_id"])
-        try:
-            return await call_next(request)
-        finally:
-            current_mcp_key_id.reset(context_token)
-    return await call_next(request)
+    if protected and get_platform_settings().get("maintenance_mode"):
+        return JSONResponse(
+            {"detail": "The MCP API is temporarily in maintenance mode. Please try again later."},
+            status_code=503,
+        )
+    return await enforce_mcp_bearer_auth(
+        request,
+        call_next,
+        protected=protected,
+        auth_fn=authenticate_mcp_key,
+        rate_limit_fn=check_mcp_rate_limit,
+    )
 
 
 @app.get("/health", summary="Check MCP API readiness")
@@ -89,19 +92,46 @@ async def auth_check() -> dict:
     return {"authenticated": current_mcp_key_id.get() is not None}
 
 
+@app.get("/mcp/whoami", summary="Inspect the authenticated MCP API key")
+async def whoami() -> dict:
+    info = current_mcp_auth_info.get() or {}
+    return {
+        "authenticated": current_mcp_key_id.get() is not None,
+        "key_id": current_mcp_key_id.get(),
+        "key_name": info.get("key_name"),
+        "key_prefix": info.get("key_prefix"),
+        "scope": info.get("scope", current_mcp_key_scope.get()),
+        "user_id": info.get("user_id"),
+        "user_name": info.get("user_name"),
+        "user_email": info.get("user_email"),
+        "rate_limit_per_min": info.get("rate_limit_per_min"),
+        "allowed_cidrs": info.get("allowed_cidrs") or "",
+        "expires_at": info.get("expires_at"),
+    }
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 async def mcp_landing_page() -> HTMLResponse:
     page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
     return HTMLResponse(page)
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> FileResponse:
+    return FileResponse(Path(__file__).with_name("assets") / "feeliq-emblem.png", media_type="image/png")
+
+
 @app.get("/mcp/docs", response_class=HTMLResponse, summary="MCP server documentation")
 async def mcp_documentation() -> HTMLResponse:
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="Timetable Analyzer MCP API - OpenAPI",
-        swagger_ui_parameters={"persistAuthorization": True},
-    )
+    page = Path(__file__).with_name("mcp_docs.html").read_text(encoding="utf-8")
+    return HTMLResponse(page)
+
+
+@app.get("/studio", response_class=HTMLResponse, include_in_schema=False)
+@app.get("/studio/login", response_class=HTMLResponse, include_in_schema=False)
+async def studio_portal() -> HTMLResponse:
+    page = Path(__file__).with_name("studio.html").read_text(encoding="utf-8")
+    return HTMLResponse(page)
 
 
 @app.get("/openapi.json", summary="OpenAPI description of the MCP tools", include_in_schema=False)
@@ -126,6 +156,18 @@ async def invoke_mcp_tool(
     return tool_result_payload(result)
 
 
+@app.get("/api/pages/{page_id}/image", include_in_schema=False)
+async def page_image_endpoint(page_id: str) -> Response:
+    return await backend_get_page_image(page_id)
+
+
+@app.get("/api/pages/{page_id}/crop", include_in_schema=False)
+async def page_crop_endpoint(page_id: str) -> Response:
+    return await backend_get_page_crop(page_id)
+
+
+for _studio_route in studio_router.routes:
+    app.router.routes.append(_studio_route)
 app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("assets")), name="assets")
 
 # FastMCP owns the /mcp route within this mounted application.

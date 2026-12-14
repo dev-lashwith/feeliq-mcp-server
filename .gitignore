@@ -6,4 +6,3 @@ venv/
 mcp-server/.env
 .env
 mcp-server/data/
-mcp-inbox/*.pdf

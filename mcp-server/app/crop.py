@@ -170,6 +170,28 @@ def _hough_bounds(gray: np.ndarray) -> tuple[int, int, int, int] | None:
     return x1, y1, w, h
 
 
+def _full_image_crop_if_valid_grid(image: np.ndarray, text_words: list[dict] | None) -> CropResult | None:
+    original_height, original_width = image.shape[:2]
+    try:
+        from .grid import analyze_table_grid
+
+        analyze_table_grid(image)
+    except Exception:
+        return None
+    confidence = _candidate_score(image, (0, 0, original_width, original_height), text_words)
+    return CropResult(
+        image.copy(),
+        0,
+        0,
+        original_width,
+        original_height,
+        original_width,
+        original_height,
+        confidence,
+        confidence < 0.72,
+    )
+
+
 def detect_timetable_crop(image: np.ndarray, text_words: list[dict] | None = None) -> CropResult:
     """Find a ruled table boundary and crop it without sending the full page onward."""
     original_height, original_width = image.shape[:2]
@@ -189,6 +211,9 @@ def detect_timetable_crop(image: np.ndarray, text_words: list[dict] | None = Non
         hough = _hough_bounds(gray)
         candidates = [hough] if hough is not None else []
     if not candidates:
+        fallback = _full_image_crop_if_valid_grid(image, text_words)
+        if fallback is not None:
+            return fallback
         raise CropDetectionError(
             "Could not find a timetable box. Upload a clearer image with visible horizontal and vertical table lines."
         )
@@ -209,6 +234,9 @@ def detect_timetable_crop(image: np.ndarray, text_words: list[dict] | None = Non
     x2, y2 = min(original_width, x2), min(original_height, y2)
     crop = image[y1:y2, x1:x2].copy()
     if crop.size == 0 or crop.shape[1] * crop.shape[0] >= original_width * original_height * 0.99:
+        fallback = _full_image_crop_if_valid_grid(image, text_words)
+        if fallback is not None:
+            return fallback
         raise CropDetectionError(
             "The table boundary is too close to the image edges to crop safely. Use an image with visible page margin around the timetable."
         )

@@ -148,6 +148,29 @@ async def build_openapi_schema(mcp, server_url: str | None = None) -> dict[str, 
                 },
             }
         },
+        "/mcp/whoami": {
+            "get": {
+                "tags": [SERVICE_TAG],
+                "summary": "Inspect the authenticated MCP API key",
+                "description": (
+                    "Returns non-secret metadata for the caller's Bearer key including scope, "
+                    "owner, rate limit, CIDR allowlist, and expiration."
+                ),
+                "operationId": "whoami",
+                "responses": {
+                    "200": {
+                        "description": "Metadata for the authenticated MCP API key.",
+                        "content": {
+                            "application/json": {
+                                "schema": {"type": "object", "additionalProperties": True}
+                            }
+                        },
+                    },
+                    "401": {"$ref": "#/components/responses/Unauthorized"},
+                    "403": {"description": "Client IP address is not permitted for this key."},
+                },
+            }
+        },
     }
 
     for tool in tools:
