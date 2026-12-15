@@ -4,10 +4,10 @@ from typing import Any
 
 import numpy as np
 
-from .grid import analyze_table_grid
-from .ollama_client import OllamaError, extract_cell_texts
-from .page_analysis import map_pdf_words_to_cells
-from .validation import apply_cell_texts, validate_and_complete_table
+from ..vision.grid import analyze_table_grid
+from ..vision.ollama_client import OllamaError, extract_cell_texts
+from ..vision.page_analysis import map_pdf_words_to_cells
+from ..vision.validation import apply_cell_texts, validate_and_complete_table
 
 
 def decode_model_json(content: str) -> Any:

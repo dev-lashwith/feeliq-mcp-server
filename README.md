@@ -10,7 +10,7 @@ It detects timetable grids with OpenCV (including tight or pre-cropped screensho
 
 The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on the shared `@feeliq/ui` package and custom Node proxy servers) with two **FastAPI** backend services sharing the same transactional database and storage backend:
 
-### 1. Public Web & MCP API (`web` + `app.mcp_api_main:app`, port `8000` in Docker / `:3000` + `:8000` locally)
+### 1. Public Web & MCP API (`web` + `app.mcp.mcp_api_main:app`, port `8000` in Docker / `:3000` + `:8000` locally)
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 
 > **Note:** `/docs` and `/redoc` are disabled; the interactive API Reference is served at **`/mcp/docs`**. Operational `System & Health` diagnostic endpoints remain active on the backend and `/openapi.json` while hidden from the `/mcp/docs` sidebar.
 
-### 2. Full-Platform Admin Control Plane (`admin-web` + `app.admin_main:app`, port `8001` in Docker / `:3001` + `:8001` locally)
+### 2. Full-Platform Admin Control Plane (`admin-web` + `app.admin.admin_main:app`, port `8001` in Docker / `:3001` + `:8001` locally)
 
 | Route | Auth | Purpose |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ Edit `mcp-server/.env`:
 ```powershell
 cd mcp-server
 .\.venv\Scripts\Activate.ps1
-uvicorn app.mcp_api_main:app --reload --port 8000
+uvicorn app.mcp.mcp_api_main:app --reload --port 8000
 ```
 
 Backend API & MCP endpoints on `:8000`:
@@ -108,7 +108,7 @@ In a second terminal:
 ```powershell
 cd mcp-server
 .\.venv\Scripts\Activate.ps1
-uvicorn app.admin_main:app --reload --host 127.0.0.1 --port 8001
+uvicorn app.admin.admin_main:app --reload --host 127.0.0.1 --port 8001
 ```
 
 Starts the Admin REST backend on `http://127.0.0.1:8001` (used by `admin-web` to sign in, approve pending developer signups, configure platform policies, moderate documents, and manage API users/keys/audit logs).

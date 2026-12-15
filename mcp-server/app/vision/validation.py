@@ -11,13 +11,19 @@ class TableValidationError(ValueError):
         return self.message
 
 
+def _require_int(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        raise TypeError("Expected an integer.")
+    return int(value)
+
+
 def validate_and_complete_table(raw: Any) -> tuple[dict[str, Any], list[str]]:
     """Check geometry, report structural problems, and explicitly fill omitted blanks."""
     if not isinstance(raw, dict):
         raise TableValidationError("The model response must be a JSON object.", ["Expected an object."])
     try:
-        row_count = int(raw.get("row_count", raw.get("rows")))
-        column_count = int(raw.get("column_count", raw.get("columns")))
+        row_count = _require_int(raw.get("row_count", raw.get("rows")))
+        column_count = _require_int(raw.get("column_count", raw.get("columns")))
     except (TypeError, ValueError):
         raise TableValidationError(
             "The model did not return row_count and column_count.",
@@ -65,10 +71,10 @@ def validate_and_complete_table(raw: Any) -> tuple[dict[str, Any], list[str]]:
             errors.append(f"Cell {index + 1} is not an object.")
             continue
         try:
-            row = int(item.get("row"))
-            column = int(item.get("column", item.get("col")))
-            rowspan = int(item.get("rowspan", 1))
-            colspan = int(item.get("colspan", 1))
+            row = _require_int(item.get("row"))
+            column = _require_int(item.get("column", item.get("col")))
+            rowspan = _require_int(item.get("rowspan", 1))
+            colspan = _require_int(item.get("colspan", 1))
         except (TypeError, ValueError):
             errors.append(f"Cell {index + 1} is missing a valid row or column position.")
             continue
@@ -146,7 +152,7 @@ def apply_cell_texts(table: dict[str, Any], raw: Any) -> tuple[dict[str, Any], l
             warnings.append(f"The model returned an unreadable text entry at position {index + 1}; it was left blank.")
             continue
         try:
-            cell_id = int(entry.get("id"))
+            cell_id = _require_int(entry.get("id"))
         except (TypeError, ValueError):
             warnings.append(f"The model returned a text entry without a valid id at position {index + 1}; it was ignored.")
             continue

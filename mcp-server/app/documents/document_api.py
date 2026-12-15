@@ -2,23 +2,21 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import uuid
 from pathlib import Path
 
-import cv2
 import pymupdf
 from fastapi import APIRouter, Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .admin_security import current_mcp_auth_info
-from .config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, OLLAMA_MODEL, PDF_RENDER_DPI, STORAGE_ROOT
-from .crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
-from .database import database, parse_json_field, require_pg_uuid
-from .grid import GridDetectionError, analyze_table_grid
-from .ollama_client import OllamaError, extract_page_entities
-from .page_analysis import (
+from ..security.admin_security import current_mcp_actor, current_mcp_auth_info
+from ..core.config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, OLLAMA_MODEL, PDF_RENDER_DPI, STORAGE_ROOT
+from ..vision.crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
+from ..core.database import database, parse_json_field, require_pg_uuid
+from ..vision.grid import GridDetectionError, analyze_table_grid
+from ..vision.ollama_client import OllamaError, extract_page_entities
+from ..vision.page_analysis import (
     analyze_page_layout,
     extract_legend_from_page,
     extract_page_metadata_hints,
@@ -26,8 +24,8 @@ from .page_analysis import (
     normalize_page_extraction,
 )
 from .processing import extract_table_from_crop
-from .schedule_parser import sync_timetable_schedule
-from .storage_backend import (
+from ..schedules.schedule_parser import sync_timetable_schedule
+from ..core.storage_backend import (
     delete_document_assets,
     delete_object,
     object_key,
@@ -36,7 +34,7 @@ from .storage_backend import (
     save_bytes,
     save_cv_image,
 )
-from .validation import TableValidationError, validate_and_complete_table
+from ..vision.validation import TableValidationError, validate_and_complete_table
 
 
 router = APIRouter(prefix="/api")
@@ -91,19 +89,20 @@ def _current_owner_user_id() -> str | None:
 
 
 def _ensure_timetable(page_id: str, metadata: dict, owner_user_id: str | None = None) -> str:
+    actor = current_mcp_actor()
     with database() as connection:
         row = connection.execute("SELECT id FROM core.timetables WHERE page_id = %s", (page_id,)).fetchone()
         if row:
             timetable_id = row["id"]
             connection.execute(
-                "UPDATE core.timetables SET metadata_json = %s WHERE id = %s",
-                (json.dumps(metadata), timetable_id),
+                "UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s",
+                (json.dumps(metadata), actor, timetable_id),
             )
             return timetable_id
         timetable_id = str(uuid.uuid4())
         connection.execute(
-            "INSERT INTO core.timetables(id, page_id, owner_user_id, metadata_json) VALUES (%s, %s, %s, %s)",
-            (timetable_id, page_id, owner_user_id, json.dumps(metadata)),
+            "INSERT INTO core.timetables(id, page_id, owner_user_id, metadata_json, created_by, updated_by) VALUES (%s, %s, %s, %s, %s, %s)",
+            (timetable_id, page_id, owner_user_id, json.dumps(metadata), actor, actor),
         )
         return timetable_id
 
@@ -124,16 +123,6 @@ def _get_timetable_row(timetable_id: str):
     if not row:
         raise HTTPException(status_code=404, detail="Timetable not found.")
     return row
-
-
-def _safe_remove_storage_dir(storage_dir: str, document_id: str | None = None) -> None:
-    if document_id:
-        delete_document_assets(document_id, storage_dir, storage_root=STORAGE_ROOT)
-        return
-    root = STORAGE_ROOT.resolve()
-    target = Path(storage_dir).resolve()
-    if target != root and root in target.parents and target.exists():
-        shutil.rmtree(target, ignore_errors=True)
 
 
 def _merge_metadata_defaults(existing: dict, hints: dict) -> dict:
@@ -206,20 +195,21 @@ def _save_rendered_page(
     except CropDetectionError:
         pass
 
+    actor = current_mcp_actor()
     with database() as connection:
         if index == 0:
             connection.execute(
-                """INSERT INTO core.documents(id, owner_user_id, filename, storage_dir, sha256, page_count)
-                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT(id) DO NOTHING""",
-                (document_id, owner_user_id, filename, storage_dir_key, sha256_digest, page_count),
+                """INSERT INTO core.documents(id, owner_user_id, filename, storage_dir, sha256, page_count, created_by, updated_by)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT(id) DO NOTHING""",
+                (document_id, owner_user_id, filename, storage_dir_key, sha256_digest, page_count, actor, actor),
             )
         connection.execute(
             """INSERT INTO core.pages(id, document_id, page_number, image_path, width, height,
-               crop_path, crop_json, crop_confidence, crop_status, ocr_json)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+               crop_path, crop_json, crop_confidence, crop_status, ocr_json, created_by, updated_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (page_id, document_id, index + 1, image_path_ref, width, height,
              crop_path_ref, json.dumps(crop_json) if crop_json else None,
-             crop_confidence, crop_status, json.dumps(layout, ensure_ascii=False)),
+             crop_confidence, crop_status, json.dumps(layout, ensure_ascii=False), actor, actor),
         )
     if crop_path_ref:
         inferred = extract_page_metadata_hints(layout.get("text", ""))
@@ -444,14 +434,16 @@ async def delete_document(document_id: str) -> dict:
         ).fetchone()
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found.")
-        page_count = connection.execute(
+        page_row = connection.execute(
             "SELECT COUNT(*) AS count FROM core.pages WHERE document_id = %s", (document_id,)
-        ).fetchone()["count"]
-        timetable_count = connection.execute(
+        ).fetchone()
+        page_count = int(page_row["count"]) if page_row else 0
+        timetable_row = connection.execute(
             """SELECT COUNT(*) AS count FROM core.timetables t
                JOIN core.pages p ON p.id = t.page_id WHERE p.document_id = %s""",
             (document_id,),
-        ).fetchone()["count"]
+        ).fetchone()
+        timetable_count = int(timetable_row["count"]) if timetable_row else 0
         connection.execute("DELETE FROM core.documents WHERE id = %s", (document_id,))
     delete_document_assets(document_id, doc["storage_dir"], storage_root=STORAGE_ROOT)
     return {
@@ -472,16 +464,18 @@ async def delete_document(document_id: str) -> dict:
 async def delete_timetable(timetable_id: str) -> dict:
     row = _get_timetable_row(timetable_id)
     with database() as connection:
-        version_count = connection.execute(
+        version_row = connection.execute(
             "SELECT COUNT(*) AS count FROM core.timetable_versions WHERE timetable_id = %s", (timetable_id,)
-        ).fetchone()["count"]
-        extraction_count = connection.execute(
+        ).fetchone()
+        version_count = int(version_row["count"]) if version_row else 0
+        extraction_row = connection.execute(
             "SELECT COUNT(*) AS count FROM core.page_extractions WHERE timetable_id = %s", (timetable_id,)
-        ).fetchone()["count"]
+        ).fetchone()
+        extraction_count = int(extraction_row["count"]) if extraction_row else 0
         connection.execute("DELETE FROM core.timetables WHERE id = %s", (timetable_id,))
         connection.execute(
-            "UPDATE core.pages SET crop_path = NULL, crop_json = NULL, crop_confidence = NULL, crop_status = 'not_found' WHERE id = %s",
-            (row["page_id"],),
+            "UPDATE core.pages SET crop_path = NULL, crop_json = NULL, crop_confidence = NULL, crop_status = 'not_found', updated_by = %s WHERE id = %s",
+            (current_mcp_actor(), row["page_id"]),
         )
     if row["crop_path"]:
         delete_object(row["crop_path"], storage_root=STORAGE_ROOT)
@@ -607,6 +601,7 @@ async def save_manual_crop(page_id: str, coordinates: CropCoordinates) -> dict:
     metadata = _metadata(coordinates.class_name, coordinates.stream, coordinates.section,
                          coordinates.semester, coordinates.academic_session, coordinates.room)
     owner_user_id = _current_owner_user_id()
+    actor = current_mcp_actor()
     with database() as connection:
         timetable = connection.execute("SELECT id, metadata_json FROM core.timetables WHERE page_id = %s", (page_id,)).fetchone()
         if timetable:
@@ -615,15 +610,15 @@ async def save_manual_crop(page_id: str, coordinates: CropCoordinates) -> dict:
             if any(getattr(coordinates, key) for key in ("class_name", "stream", "section", "semester", "academic_session", "room")):
                 metadata = _metadata(coordinates.class_name, coordinates.stream, coordinates.section,
                                      coordinates.semester, coordinates.academic_session, coordinates.room)
-                connection.execute("UPDATE core.timetables SET metadata_json = %s WHERE id = %s",
-                                   (json.dumps(metadata), timetable_id))
+                connection.execute("UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s",
+                                   (json.dumps(metadata), actor, timetable_id))
         else:
             timetable_id = str(uuid.uuid4())
-            connection.execute("INSERT INTO core.timetables(id, page_id, owner_user_id, metadata_json) VALUES (%s, %s, %s, %s)",
-                               (timetable_id, page_id, owner_user_id, json.dumps(metadata)))
+            connection.execute("INSERT INTO core.timetables(id, page_id, owner_user_id, metadata_json, created_by, updated_by) VALUES (%s, %s, %s, %s, %s, %s)",
+                               (timetable_id, page_id, owner_user_id, json.dumps(metadata), actor, actor))
         connection.execute(
-            "UPDATE core.pages SET crop_path = %s, crop_json = %s, crop_confidence = 1.0, crop_status = 'manually_reviewed' WHERE id = %s",
-            (crop_path_ref, json.dumps({"x": x, "y": y, "width": width, "height": height}), page_id),
+            "UPDATE core.pages SET crop_path = %s, crop_json = %s, crop_confidence = 1.0, crop_status = 'manually_reviewed', updated_by = %s WHERE id = %s",
+            (crop_path_ref, json.dumps({"x": x, "y": y, "width": width, "height": height}), actor, page_id),
         )
     try:
         grid = analyze_table_grid(cropped)
@@ -673,15 +668,17 @@ async def extract_timetable(timetable_id: str) -> dict:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except OllamaError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
+    actor = current_mcp_actor()
     with database() as connection:
-        version_number = connection.execute(
+        next_version_row = connection.execute(
             "SELECT COALESCE(MAX(version_number), 0) + 1 AS next FROM core.timetable_versions WHERE timetable_id = %s",
             (timetable_id,),
-        ).fetchone()["next"]
+        ).fetchone()
+        version_number = int(next_version_row["next"]) if next_version_row else 1
         connection.execute(
-            """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json)
-               VALUES (%s, %s, 'ai_original', 'unverified', %s, %s)""",
-            (timetable_id, version_number, confidence, json.dumps(table, ensure_ascii=False)),
+            """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json, created_by, updated_by)
+               VALUES (%s, %s, 'ai_original', 'unverified', %s, %s, %s, %s)""",
+            (timetable_id, version_number, confidence, json.dumps(table, ensure_ascii=False), actor, actor),
         )
     sync_timetable_schedule(timetable_id)
     return {"table": table, "original_extraction": table, "version": version_number,
@@ -710,19 +707,20 @@ async def save_corrected_timetable(timetable_id: str, payload: dict = Body(...))
     except TableValidationError as error:
         raise HTTPException(status_code=422, detail={"message": error.message, "errors": error.errors}) from error
     checked.update(metadata)
+    actor = current_mcp_actor()
     with database() as connection:
-        connection.execute("UPDATE core.timetables SET metadata_json = %s WHERE id = %s", (json.dumps(metadata), timetable_id))
+        connection.execute("UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s", (json.dumps(metadata), actor, timetable_id))
         previous = _latest_version(connection, timetable_id)
         version_number = (previous["version_number"] if previous else 0) + 1
         connection.execute(
-            """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json)
-               VALUES (%s, %s, 'corrected', 'reviewed', %s, %s)""",
+            """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json, created_by, updated_by)
+               VALUES (%s, %s, 'corrected', 'reviewed', %s, %s, %s, %s)""",
             (timetable_id, version_number, previous["confidence"] if previous else None,
-             json.dumps(checked, ensure_ascii=False)),
+             json.dumps(checked, ensure_ascii=False), actor, actor),
         )
         connection.execute(
-            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json) VALUES (%s, 'timetable', 'reviewed', %s)",
-            (timetable_id, json.dumps({"version": version_number})),
+            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json, created_by, updated_by) VALUES (%s, 'timetable', 'reviewed', %s, %s, %s)",
+            (timetable_id, json.dumps({"version": version_number}), actor, actor),
         )
     sync_timetable_schedule(timetable_id)
     return {"table": checked, "version": version_number, "verification_status": "reviewed", "warnings": warnings}
@@ -742,23 +740,28 @@ async def approve_timetable(timetable_id: str, payload: dict | None = Body(defau
         previous = _latest_version(connection, timetable_id)
         if not previous and not (payload and payload.get("table")):
             raise HTTPException(status_code=422, detail="Extract or save a timetable before approving it.")
-        raw = payload.get("table") if payload and payload.get("table") else parse_json_field(previous["table_json"])
+        if payload and payload.get("table"):
+            raw = payload["table"]
+        else:
+            assert previous is not None
+            raw = parse_json_field(previous["table_json"])
         try:
             checked, warnings = validate_and_complete_table(raw)
         except TableValidationError as error:
             raise HTTPException(status_code=422, detail={"message": error.message, "errors": error.errors}) from error
         checked.update(metadata)
         version_number = (previous["version_number"] if previous else 0) + 1
-        connection.execute("UPDATE core.timetables SET metadata_json = %s WHERE id = %s", (json.dumps(metadata), timetable_id))
+        actor = current_mcp_actor()
+        connection.execute("UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s", (json.dumps(metadata), actor, timetable_id))
         connection.execute(
-            """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json)
-               VALUES (%s, %s, 'approved', 'approved', %s, %s)""",
+            """INSERT INTO core.timetable_versions(timetable_id, version_number, source, verification_status, confidence, table_json, created_by, updated_by)
+               VALUES (%s, %s, 'approved', 'approved', %s, %s, %s, %s)""",
             (timetable_id, version_number, previous["confidence"] if previous else None,
-             json.dumps(checked, ensure_ascii=False)),
+             json.dumps(checked, ensure_ascii=False), actor, actor),
         )
         connection.execute(
-            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json) VALUES (%s, 'timetable', 'approved', %s)",
-            (timetable_id, json.dumps({"version": version_number})),
+            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json, created_by, updated_by) VALUES (%s, 'timetable', 'approved', %s, %s, %s)",
+            (timetable_id, json.dumps({"version": version_number}), actor, actor),
         )
     sync_timetable_schedule(timetable_id)
     return {"table": checked, "version": version_number, "verification_status": "approved", "warnings": warnings}
@@ -813,20 +816,21 @@ async def analyze_original_page(timetable_id: str) -> dict:
     existing_metadata = parse_json_field(row["metadata_json"], {})
     if extraction["page_details"]:
         existing_metadata = _merge_metadata_defaults(existing_metadata, extraction["page_details"][0])
+    actor = current_mcp_actor()
     with database() as connection:
         connection.execute(
-            "UPDATE core.timetables SET metadata_json = %s WHERE id = %s",
-            (json.dumps(existing_metadata, ensure_ascii=False), timetable_id),
+            "UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s",
+            (json.dumps(existing_metadata, ensure_ascii=False), actor, timetable_id),
         )
         connection.execute(
             """INSERT INTO core.page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json,
-               confidence, verification_status) VALUES (%s, %s, 'full-page-v2', %s, %s, %s, 'unverified')""",
+               confidence, verification_status, created_by, updated_by) VALUES (%s, %s, 'full-page-v2', %s, %s, %s, 'unverified', %s, %s)""",
             (timetable_id, OLLAMA_MODEL, json.dumps(ocr_layout, ensure_ascii=False),
-             json.dumps(extraction, ensure_ascii=False), confidence),
+             json.dumps(extraction, ensure_ascii=False), confidence, actor, actor),
         )
         connection.execute(
-            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json) VALUES (%s, 'page_extraction', 'unverified', %s)",
-            (timetable_id, json.dumps({"model": OLLAMA_MODEL, "ocr_source": ocr_layout["source"]})),
+            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json, created_by, updated_by) VALUES (%s, 'page_extraction', 'unverified', %s, %s, %s)",
+            (timetable_id, json.dumps({"model": OLLAMA_MODEL, "ocr_source": (ocr_layout or {}).get("source")}), actor, actor),
         )
     sync_timetable_schedule(timetable_id)
     return {"data": extraction, "confidence": confidence, "verification_status": "unverified",
@@ -861,22 +865,23 @@ async def verify_page_extraction(timetable_id: str, payload: dict = Body(...)) -
         for key in ("subjects", "faculty", "relationships", "page_details"):
             for item in extraction[key]:
                 item["verification_status"] = status
+        actor = current_mcp_actor()
         if status == "verified" and extraction["page_details"]:
             existing_metadata = _merge_metadata_defaults(existing_metadata, extraction["page_details"][0])
             connection.execute(
-                "UPDATE core.timetables SET metadata_json = %s WHERE id = %s",
-                (json.dumps(existing_metadata, ensure_ascii=False), timetable_id),
+                "UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s",
+                (json.dumps(existing_metadata, ensure_ascii=False), actor, timetable_id),
             )
         connection.execute(
             """INSERT INTO core.page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json,
-               confidence, verification_status) VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+               confidence, verification_status, created_by, updated_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (timetable_id, previous["model"], previous["prompt_version"],
              previous["ocr_json"] if isinstance(previous["ocr_json"], str) else json.dumps(previous["ocr_json"], ensure_ascii=False),
-             json.dumps(extraction, ensure_ascii=False), previous["confidence"], status),
+             json.dumps(extraction, ensure_ascii=False), previous["confidence"], status, actor, actor),
         )
         connection.execute(
-            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json) VALUES (%s, 'page_extraction', %s, %s)",
-            (timetable_id, status, json.dumps({"extraction_id": previous["id"]})),
+            "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json, created_by, updated_by) VALUES (%s, 'page_extraction', %s, %s, %s, %s)",
+            (timetable_id, status, json.dumps({"extraction_id": previous["id"]}), actor, actor),
         )
     sync_timetable_schedule(timetable_id)
     return {"data": extraction, "verification_status": status, "metadata": existing_metadata}

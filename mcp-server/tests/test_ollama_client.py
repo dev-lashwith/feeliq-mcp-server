@@ -1,6 +1,6 @@
 import pytest
 
-from app.ollama_client import OllamaError, _parse_faculty_response
+from app.vision.ollama_client import OllamaError, _parse_faculty_response
 
 
 def faculty_row(name="R. Kumar", abbreviation="RK"):

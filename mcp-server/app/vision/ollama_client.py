@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 import cv2
 import numpy as np
 
-from .config import OLLAMA_BASE_URL, OLLAMA_CONCURRENCY, OLLAMA_MODEL, OLLAMA_TIMEOUT_SECONDS
+from ..core.config import OLLAMA_BASE_URL, OLLAMA_CONCURRENCY, OLLAMA_MODEL, OLLAMA_TIMEOUT_SECONDS
 from .grid import GridCell
 from .page_analysis import format_ocr_lines
 

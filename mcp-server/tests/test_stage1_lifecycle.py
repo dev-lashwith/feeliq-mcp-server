@@ -1,21 +1,20 @@
 import base64
 import json
-from io import BytesIO
-from pathlib import Path
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import cv2
+from fastapi import Request
 import numpy as np
-from starlette.datastructures import UploadFile
 
-import app.database as database_module
-import app.document_api as document_api
-import app.ollama_client as ollama_client
-from app.crop import detect_timetable_crop
-from app.grid import GridCell
-from app.mcp_api_main import app as mcp_api_app
-from app.mcp_api_main import openapi_document, require_mcp_api_key
-from app.mcp_server import (
+import app.core.database as database_module
+import app.documents.document_api as document_api
+import app.vision.ollama_client as ollama_client
+from app.vision.crop import detect_timetable_crop
+from app.vision.grid import GridCell
+from app.mcp.mcp_api_main import app as mcp_api_app
+from app.mcp.mcp_api_main import openapi_document, require_mcp_api_key
+from app.mcp.mcp_server import (
     analyze_faculty_table,
     delete_document,
     delete_timetable,
@@ -23,7 +22,6 @@ from app.mcp_server import (
     list_documents,
     list_timetables,
     upload_image,
-    upload_pdf,
 )
 
 
@@ -120,7 +118,7 @@ def test_upload_image_duplicate_detection_faculty_reuse_and_delete_lifecycle(mon
     assert timetable_id
     assert second["duplicate_of"] == doc_id
 
-    with patch("app.document_api.extract_page_entities", new_callable=AsyncMock) as mock_extract:
+    with patch("app.documents.document_api.extract_page_entities", new_callable=AsyncMock) as mock_extract:
         mock_extract.return_value = {
             "subjects": [],
             "faculty": [{"name": "Prof. Ananya Rao", "abbreviation": "AR", "confidence": 0.95, "evidence": "AR"}],
@@ -151,7 +149,7 @@ def test_upload_image_duplicate_detection_faculty_reuse_and_delete_lifecycle(mon
 
 
 def test_mcp_api_main_exposes_page_image_routes_and_new_tools():
-    route_paths = {route.path for route in mcp_api_app.routes}
+    route_paths = {getattr(route, "path", "") for route in mcp_api_app.routes}
     assert "/api/pages/{page_id}/image" in route_paths
     assert "/api/pages/{page_id}/crop" in route_paths
 
@@ -168,10 +166,11 @@ def test_mcp_api_main_exposes_page_image_routes_and_new_tools():
     async def _noop(_req):
         raise AssertionError("Should not bypass auth")
 
-    auth_resp = _run_coro(require_mcp_api_key(_DummyRequest(), _noop))
+    dummy_request = cast(Request, _DummyRequest())
+    auth_resp = _run_coro(require_mcp_api_key(dummy_request, _noop))
     assert auth_resp.status_code == 401
 
-    schema_resp = _run_coro(openapi_document(_DummyRequest()))
+    schema_resp = _run_coro(openapi_document(dummy_request))
     schema = json.loads(schema_resp.body.decode("utf-8"))
     for tool_name in ("upload_image", "delete_document", "delete_timetable"):
         assert f"/mcp/tools/{tool_name}" in schema["paths"]

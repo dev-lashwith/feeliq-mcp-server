@@ -67,12 +67,12 @@ def _rectify(image: np.ndarray) -> np.ndarray:
     bottom_right = points[np.argmax(sums)]
     top_right = points[np.argmax(differences)]
     bottom_left = points[np.argmin(differences)]
-    source = np.float32([top_left, top_right, bottom_right, bottom_left])
+    source = np.asarray([top_left, top_right, bottom_right, bottom_left], dtype=np.float32)
     width = round(max(np.linalg.norm(top_right - top_left), np.linalg.norm(bottom_right - bottom_left)))
     height = round(max(np.linalg.norm(bottom_left - top_left), np.linalg.norm(bottom_right - top_right)))
     if width < 100 or height < 80:
         return image
-    destination = np.float32([[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]])
+    destination = np.asarray([[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]], dtype=np.float32)
     transform = cv2.getPerspectiveTransform(source, destination)
     return cv2.warpPerspective(
         image,
@@ -191,7 +191,7 @@ class _UnionFind:
             self.rank[left_root] += 1
 
 
-def analyze_table_grid(image: np.ndarray) -> TableGrid:
+def analyze_table_grid(image: np.ndarray | None) -> TableGrid:
     """Recover physical row/column rules and merged cell spans from the table image."""
     if image is None or image.size == 0:
         raise GridDetectionError("The cropped timetable image is empty.")

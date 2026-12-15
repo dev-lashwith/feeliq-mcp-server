@@ -5,7 +5,6 @@ import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,7 +12,7 @@ from fastapi.responses import JSONResponse
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 
-from .admin_security import (
+from ..security.admin_security import (
     MCP_KEY_PREFIX,
     SCOPE_LEVELS,
     authenticate_user_session,
@@ -23,6 +22,7 @@ from .admin_security import (
     current_mcp_auth_info,
     current_mcp_key_id,
     current_mcp_key_scope,
+    expire_stale_api_keys,
     extract_client_ip,
     get_platform_settings,
     hash_password,
@@ -36,9 +36,10 @@ from .admin_security import (
     utc_stamp,
     verify_password,
 )
-from .database import database, parse_json_field, require_pg_uuid, row_dict
-from .mcp_openapi import tool_result_payload
-from .mcp_server import mcp
+from ..core.config import DEFAULT_KEY_EXPIRY_DAYS
+from ..core.database import database, parse_json_field, require_pg_uuid, row_dict
+from ..mcp.mcp_openapi import tool_result_payload
+from ..mcp.mcp_server import mcp
 
 
 STUDIO_SESSION_COOKIE = "feeliq_studio_session"
@@ -147,6 +148,8 @@ def _public_user_dict(row: dict[str, Any], settings: dict[str, Any] | None = Non
         "effective_max_keys": effective_max_keys,
         "max_rate_limit_per_min": max_rate,
         "effective_max_rate_limit_per_min": effective_max_rate,
+        "created_by": row.get("created_by") or "system",
+        "updated_by": row.get("updated_by") or "system",
         "created_at": row.get("created_at"),
         "last_login_at": row.get("last_login_at"),
     }
@@ -243,9 +246,9 @@ async def signup(request: Request, payload: StudioSignup):
         connection.execute(
             """INSERT INTO access.api_users(
                    id, name, email, password_hash, notes, role, approval_status,
-                   is_active, email_verified, created_at, updated_at
-               ) VALUES (%s, %s, %s, %s, %s, 'developer', %s, TRUE, FALSE, %s, %s)""",
-            (user_id, name[:80], email, pw_hash, (payload.notes or "").strip()[:300], approval_status, now_iso, now_iso),
+                   is_active, email_verified, created_by, updated_by, created_at, updated_at
+               ) VALUES (%s, %s, %s, %s, %s, 'developer', %s, TRUE, FALSE, %s, %s, %s, %s)""",
+            (user_id, name[:80], email, pw_hash, (payload.notes or "").strip()[:300], approval_status, email, email, now_iso, now_iso),
         )
         row = connection.execute("SELECT * FROM access.api_users WHERE id = %s", (user_id,)).fetchone()
 
@@ -266,7 +269,7 @@ async def signup(request: Request, payload: StudioSignup):
             "authenticated": True,
             "approval_status": "approved",
             "expires_at": expires_at,
-            "user": _public_user_dict(dict(row), settings),
+            "user": _public_user_dict(row_dict(row) or {}, settings),
         }
     )
     _set_studio_cookies(response, token, request)
@@ -315,8 +318,8 @@ async def login(request: Request, payload: StudioLogin):
     if needs_password_rehash(row["password_hash"]):
         with database() as connection:
             connection.execute(
-                "UPDATE access.api_users SET password_hash = %s WHERE id = %s",
-                (hash_password(payload.password), row["id"]),
+                "UPDATE access.api_users SET password_hash = %s, updated_by = %s WHERE id = %s",
+                (hash_password(payload.password), email, row["id"]),
             )
 
     user_agent = request.headers.get("user-agent", "") if hasattr(request, "headers") else ""
@@ -326,7 +329,7 @@ async def login(request: Request, payload: StudioLogin):
         {
             "authenticated": True,
             "expires_at": expires_at,
-            "user": _public_user_dict(dict(row), settings),
+            "user": _public_user_dict(row_dict(row) or {}, settings),
         }
     )
     _set_studio_cookies(response, token, request)
@@ -381,6 +384,8 @@ async def studio_update_account(
         params.append(hash_password(payload.new_password))
 
     if updates:
+        updates.append("updated_by = %s")
+        params.append(user.get("email") or "system")
         updates.append("updated_at = %s")
         params.append(utc_stamp())
         params.append(user["id"])
@@ -390,7 +395,7 @@ async def studio_update_account(
                 params,
             )
             row = connection.execute("SELECT * FROM access.api_users WHERE id = %s", (user["id"],)).fetchone()
-        return {"user": _public_user_dict(dict(row))}
+        return {"user": _public_user_dict(row_dict(row) or {})}
     return {"user": _public_user_dict(user)}
 
 
@@ -398,10 +403,11 @@ async def studio_update_account(
 async def list_studio_keys(user: dict[str, Any] = Depends(_require_studio_user)) -> dict[str, Any]:
     settings = get_platform_settings()
     with database() as connection:
+        expire_stale_api_keys(connection, user_id=user["id"])
         rows = connection.execute(
             """SELECT id, name, key_prefix, status, scope, rate_limit_per_min,
                       allowed_cidrs, rotated_from_id, expires_at, last_used_at,
-                      usage_count, created_at, revoked_at
+                      usage_count, created_by, updated_by, created_at, updated_at, revoked_at
                FROM access.api_keys
                WHERE user_id = %s
                ORDER BY created_at DESC""",
@@ -464,11 +470,13 @@ async def create_studio_key(
         else int(settings.get("default_user_max_keys", 5))
     )
 
-    expires_at = None
-    if payload.expires_in_days is not None:
-        if payload.expires_in_days < 1 or payload.expires_in_days > 3650:
-            raise HTTPException(status_code=422, detail="expires_in_days must be between 1 and 3650.")
-        expires_at = utc_stamp(utc_now() + timedelta(days=int(payload.expires_in_days)))
+    expiry_days = DEFAULT_KEY_EXPIRY_DAYS if payload.expires_in_days is None else int(payload.expires_in_days)
+    if expiry_days < 1 or expiry_days > 3650:
+        raise HTTPException(status_code=422, detail="expires_in_days must be between 1 and 3650.")
+    now = utc_now()
+    now_iso = utc_stamp(now)
+    expires_at = utc_stamp(now + timedelta(days=expiry_days))
+    actor = str(user.get("email") or user["id"])
 
     key_id = str(uuid.uuid4())
     raw_key = f"{MCP_KEY_PREFIX}{secrets.token_urlsafe(24)}"
@@ -476,11 +484,14 @@ async def create_studio_key(
     digest = key_digest(raw_key)
 
     with database() as connection:
-        active_row = connection.execute(
-            "SELECT COUNT(*) AS count FROM access.api_keys WHERE user_id = %s AND status = 'active'",
-            (user["id"],),
-        ).fetchone()
-        active_count = int(active_row["count"])
+        expire_stale_api_keys(connection, user_id=user["id"])
+        active_row = row_dict(
+            connection.execute(
+                "SELECT COUNT(*) AS count FROM access.api_keys WHERE user_id = %s AND status = 'active'",
+                (user["id"],),
+            ).fetchone()
+        )
+        active_count = int((active_row or {}).get("count", 0))
         if active_count >= max_keys:
             raise HTTPException(
                 status_code=403,
@@ -488,18 +499,19 @@ async def create_studio_key(
             )
         connection.execute(
             """INSERT INTO access.api_keys(
-                   id, user_id, name, key_prefix, key_hash, scope,
-                   rate_limit_per_min, allowed_cidrs, expires_at
-               ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (key_id, user["id"], name[:80], key_prefix, digest, scope, rate_limit, allowed_cidrs, expires_at),
+                   id, user_id, name, key_prefix, key_hash, status, scope,
+                   rate_limit_per_min, allowed_cidrs, expires_at,
+                   created_by, updated_by, created_at, updated_at
+               ) VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (key_id, user["id"], name[:80], key_prefix, digest, scope, rate_limit, allowed_cidrs, expires_at, actor, actor, now_iso, now_iso),
         )
         row = connection.execute(
             """SELECT id, name, key_prefix, status, scope, rate_limit_per_min,
-                      allowed_cidrs, expires_at, created_at
+                      allowed_cidrs, expires_at, created_by, updated_by, created_at, updated_at
                FROM access.api_keys WHERE id = %s""",
             (key_id,),
         ).fetchone()
-    return {**dict(row), "api_key": raw_key}
+    return {**(row_dict(row) or {}), "api_key": raw_key}
 
 
 @router.patch("/keys/{key_id}", summary="Update an existing Studio API key's settings")
@@ -511,13 +523,17 @@ async def update_studio_key(
     if not require_pg_uuid(key_id):
         raise HTTPException(status_code=404, detail="API key not found.")
     settings = get_platform_settings()
+    actor = str(user.get("email") or user["id"])
     with database() as connection:
+        expire_stale_api_keys(connection, user_id=user["id"])
         existing = connection.execute(
             "SELECT * FROM access.api_keys WHERE id = %s AND user_id = %s",
             (key_id, user["id"]),
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="API key not found.")
+        if existing["status"] == "expired":
+            raise HTTPException(status_code=409, detail="Expired API keys cannot be modified.")
         updates: list[str] = []
         params: list[Any] = []
         if payload.name is not None:
@@ -541,6 +557,10 @@ async def update_studio_key(
                 raise HTTPException(status_code=422, detail=f"Invalid CIDR or IP address: {error}") from error
 
         if updates:
+            updates.append("updated_by = %s")
+            params.append(actor)
+            updates.append("updated_at = %s")
+            params.append(utc_stamp())
             params.extend([key_id, user["id"]])
             connection.execute(
                 f"UPDATE access.api_keys SET {', '.join(updates)} WHERE id = %s AND user_id = %s",
@@ -549,11 +569,12 @@ async def update_studio_key(
             invalidate_auth_cache(key_id=key_id)
         updated = connection.execute(
             """SELECT id, name, key_prefix, status, scope, rate_limit_per_min,
-                      allowed_cidrs, expires_at, last_used_at, usage_count, created_at, revoked_at
+                      allowed_cidrs, expires_at, last_used_at, usage_count,
+                      created_by, updated_by, created_at, updated_at, revoked_at
                FROM access.api_keys WHERE id = %s AND user_id = %s""",
             (key_id, user["id"]),
         ).fetchone()
-    return dict(updated)
+    return row_dict(updated) or {}
 
 
 @router.post("/keys/{key_id}/rotate", summary="Rotate an active Studio API key")
@@ -571,8 +592,10 @@ async def rotate_studio_key(
     digest = key_digest(raw_key)
     now = utc_now()
     now_iso = utc_stamp(now)
+    actor = str(user.get("email") or user["id"])
 
     with database() as connection:
+        expire_stale_api_keys(connection, user_id=user["id"])
         existing = connection.execute(
             "SELECT * FROM access.api_keys WHERE id = %s AND user_id = %s",
             (key_id, user["id"]),
@@ -581,11 +604,13 @@ async def rotate_studio_key(
             raise HTTPException(status_code=404, detail="API key not found.")
         if existing["status"] != "active":
             raise HTTPException(status_code=400, detail="Only active API keys can be rotated.")
+        new_expires_at = existing["expires_at"] or utc_stamp(now + timedelta(days=DEFAULT_KEY_EXPIRY_DAYS))
         connection.execute(
             """INSERT INTO access.api_keys(
-                   id, user_id, name, key_prefix, key_hash, scope,
-                   rate_limit_per_min, allowed_cidrs, rotated_from_id, expires_at
-               ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   id, user_id, name, key_prefix, key_hash, status, scope,
+                   rate_limit_per_min, allowed_cidrs, rotated_from_id, expires_at,
+                   created_by, updated_by, created_at, updated_at
+               ) VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 new_key_id,
                 user["id"],
@@ -596,28 +621,32 @@ async def rotate_studio_key(
                 existing["rate_limit_per_min"],
                 existing["allowed_cidrs"],
                 key_id,
-                existing["expires_at"],
+                new_expires_at,
+                actor,
+                actor,
+                now_iso,
+                now_iso,
             ),
         )
         if grace_hours > 0:
             grace_iso = utc_stamp(now + timedelta(hours=grace_hours))
             connection.execute(
-                "UPDATE access.api_keys SET expires_at = %s WHERE id = %s",
-                (grace_iso, key_id),
+                "UPDATE access.api_keys SET expires_at = %s, updated_by = %s, updated_at = %s WHERE id = %s",
+                (grace_iso, actor, now_iso, key_id),
             )
         else:
             connection.execute(
-                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s WHERE id = %s",
-                (now_iso, key_id),
+                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s, updated_by = %s, updated_at = %s WHERE id = %s",
+                (now_iso, actor, now_iso, key_id),
             )
         created = connection.execute(
             """SELECT id, name, key_prefix, status, scope, rate_limit_per_min,
-                      allowed_cidrs, rotated_from_id, expires_at, created_at
+                      allowed_cidrs, rotated_from_id, expires_at, created_by, updated_by, created_at, updated_at
                FROM access.api_keys WHERE id = %s""",
             (new_key_id,),
         ).fetchone()
     invalidate_auth_cache(key_id=key_id)
-    return {**dict(created), "api_key": raw_key, "rotated_from_id": key_id, "grace_hours": grace_hours}
+    return {**(row_dict(created) or {}), "api_key": raw_key, "rotated_from_id": key_id, "grace_hours": grace_hours}
 
 
 @router.post("/keys/{key_id}/revoke", summary="Revoke one of the developer's API keys")
@@ -627,19 +656,23 @@ async def revoke_studio_key(
 ) -> dict[str, Any]:
     if not require_pg_uuid(key_id):
         raise HTTPException(status_code=404, detail="API key not found.")
+    actor = str(user.get("email") or user["id"])
+    now_iso = utc_stamp()
     with database() as connection:
+        expire_stale_api_keys(connection, user_id=user["id"])
         existing = connection.execute(
             "SELECT id, status FROM access.api_keys WHERE id = %s AND user_id = %s",
             (key_id, user["id"]),
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="API key not found.")
-        connection.execute(
-            "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s WHERE id = %s AND user_id = %s",
-            (utc_stamp(), key_id, user["id"]),
-        )
+        if existing["status"] == "active":
+            connection.execute(
+                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s, updated_by = %s, updated_at = %s WHERE id = %s AND user_id = %s",
+                (now_iso, actor, now_iso, key_id, user["id"]),
+            )
     invalidate_auth_cache(key_id=key_id)
-    return {"revoked": True, "id": key_id}
+    return {"revoked": existing["status"] != "expired", "status": "revoked" if existing["status"] == "active" else existing["status"], "id": key_id}
 
 
 @router.delete("/keys/{key_id}", summary="Permanently delete one of the developer's API keys")
@@ -685,6 +718,7 @@ async def studio_overview(user: dict[str, Any] = Depends(_require_studio_user)) 
     user_info = _public_user_dict(user, settings)
 
     with database() as connection:
+        expire_stale_api_keys(connection, user_id=user["id"])
         key_rows = connection.execute(
             """SELECT id, name, key_prefix, status, scope, usage_count, last_used_at
                FROM access.api_keys WHERE user_id = %s ORDER BY usage_count DESC""",
@@ -770,10 +804,12 @@ async def studio_usage(
 
     where = "WHERE " + " AND ".join(clauses)
     with database() as connection:
-        total_row = connection.execute(
-            f"SELECT COUNT(*) AS total FROM telemetry.api_activity a {where}",
-            params,
-        ).fetchone()
+        total_row = row_dict(
+            connection.execute(
+                f"SELECT COUNT(*) AS total FROM telemetry.api_activity a {where}",
+                params,
+            ).fetchone()
+        )
         rows = connection.execute(
             f"""SELECT a.id, a.api_key_id, a.tool_name, a.success, a.duration_ms, a.created_at,
                        k.name AS key_name, k.key_prefix
@@ -784,7 +820,7 @@ async def studio_usage(
                 LIMIT %s OFFSET %s""",
             [*params, limit, offset],
         ).fetchall()
-    return {"total": int(total_row["total"]), "limit": limit, "offset": offset, "events": [dict(r) for r in rows]}
+    return {"total": int((total_row or {}).get("total", 0)), "limit": limit, "offset": offset, "events": [dict(r) for r in rows]}
 
 
 @router.get("/timetables", summary="List saved campus and developer timetables")

@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi.responses import JSONResponse
 
-from .config import (
+from ..core.config import (
     ADMIN_BOOTSTRAP_EMAIL,
     ADMIN_BOOTSTRAP_PASSWORD,
     ADMIN_LOGIN_LOCKOUT_MINUTES,
@@ -25,7 +25,7 @@ from .config import (
     TRUST_PROXY_HEADERS,
     USER_SESSION_TTL_HOURS,
 )
-from .database import database, parse_json_field, require_pg_uuid, row_dict
+from ..core.database import database, parse_json_field, require_pg_uuid, row_dict
 
 
 PASSWORD_HASH_ROUNDS = 600_000
@@ -95,6 +95,11 @@ def key_digest(raw_key: str) -> str:
     if MCP_KEY_PEPPER:
         return hmac.new(MCP_KEY_PEPPER.encode("utf-8"), raw_key.encode("utf-8"), hashlib.sha256).hexdigest()
     return token_hash(raw_key)
+
+
+def current_mcp_actor() -> str:
+    info = current_mcp_auth_info.get() or {}
+    return str(info.get("user_email") or info.get("key_id") or "system")
 
 
 def invalidate_auth_cache(key_id: str | None = None, user_id: str | None = None) -> None:
@@ -169,13 +174,13 @@ def update_platform_settings(updates: dict[str, Any], updated_by: str) -> dict[s
         with database() as connection:
             for key, val in clean_updates.items():
                 connection.execute(
-                    """INSERT INTO platform.settings(key, value_json, updated_by, updated_at)
-                       VALUES (%s, %s, %s, %s)
+                    """INSERT INTO platform.settings(key, value_json, created_by, updated_by, updated_at)
+                       VALUES (%s, %s, %s, %s, %s)
                        ON CONFLICT(key) DO UPDATE SET
                          value_json = excluded.value_json,
                          updated_by = excluded.updated_by,
                          updated_at = excluded.updated_at""",
-                    (key, json.dumps(val), updated_by, now_iso),
+                    (key, json.dumps(val), updated_by, updated_by, now_iso),
                 )
         invalidate_platform_settings_cache()
         invalidate_auth_cache()
@@ -195,8 +200,8 @@ def bootstrap_admin() -> None:
         if existing:
             return
         connection.execute(
-            "INSERT INTO access.admin_users(email, display_name, password_hash) VALUES (%s, %s, %s)",
-            (ADMIN_BOOTSTRAP_EMAIL, "Administrator", hash_password(ADMIN_BOOTSTRAP_PASSWORD)),
+            "INSERT INTO access.admin_users(email, display_name, password_hash, created_by, updated_by) VALUES (%s, %s, %s, %s, %s)",
+            (ADMIN_BOOTSTRAP_EMAIL, "Administrator", hash_password(ADMIN_BOOTSTRAP_PASSWORD), "system", "system"),
         )
 
 
@@ -240,6 +245,57 @@ def ip_allowed(client_ip: str, allowed_cidrs: str | None) -> bool:
     return False
 
 
+def _mark_key_expired(key_id: str, now_iso: str | None = None) -> None:
+    stamp = now_iso or utc_stamp()
+    with database() as connection:
+        connection.execute(
+            """UPDATE access.api_keys
+               SET status = 'expired', updated_by = 'system', updated_at = %s
+               WHERE id = %s AND status = 'active'""",
+            (stamp, key_id),
+        )
+    invalidate_auth_cache(key_id=key_id)
+
+
+def expire_stale_api_keys(connection=None, *, user_id: str | None = None) -> int:
+    """Persistently transition active keys whose expires_at timestamp has passed to 'expired'."""
+    now_iso = utc_stamp()
+
+    def _run(conn) -> list[str]:
+        if user_id:
+            rows = conn.execute(
+                "SELECT id, expires_at FROM access.api_keys WHERE user_id = %s AND status = 'active' AND expires_at IS NOT NULL",
+                (user_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, expires_at FROM access.api_keys WHERE status = 'active' AND expires_at IS NOT NULL"
+            ).fetchall()
+        expired_ids = [
+            str(r["id"])
+            for r in rows
+            if _is_expired(str(r["expires_at"]) if r["expires_at"] is not None else None)
+        ]
+        for exp_id in expired_ids:
+            conn.execute(
+                """UPDATE access.api_keys
+                   SET status = 'expired', updated_by = 'system', updated_at = %s
+                   WHERE id = %s AND status = 'active'""",
+                (now_iso, exp_id),
+            )
+        return expired_ids
+
+    if connection is not None:
+        expired_ids = _run(connection)
+    else:
+        with database() as owned_conn:
+            expired_ids = _run(owned_conn)
+
+    for exp_id in expired_ids:
+        invalidate_auth_cache(key_id=exp_id)
+    return len(expired_ids)
+
+
 def authenticate_mcp_key(raw_key: str) -> dict | None:
     if not raw_key or len(raw_key) > 256 or not raw_key.startswith(MCP_KEY_PREFIX):
         return None
@@ -255,6 +311,11 @@ def authenticate_mcp_key(raw_key: str) -> dict | None:
                 if exp_mono > time.monotonic():
                     if not _is_expired(payload.get("expires_at")):
                         return dict(payload)
+                    expired_id = str(payload.get("key_id") or "")
+                    _auth_cache.pop(cache_key, None)
+                    if expired_id:
+                        _mark_key_expired(expired_id)
+                    return None
                 _auth_cache.pop(cache_key, None)
 
     with database() as connection:
@@ -278,6 +339,7 @@ def authenticate_mcp_key(raw_key: str) -> dict | None:
     ):
         return None
     if _is_expired(row["expires_at"]):
+        _mark_key_expired(str(row["key_id"]))
         return None
 
     explicit_limit = row["rate_limit_per_min"]
@@ -339,14 +401,14 @@ def check_mcp_rate_limit(key_id: str, key_limit: int | None = None) -> tuple[boo
     reset_sec = max(1, 60 - int(now_sec % 60))
     with database() as connection:
         row = connection.execute(
-            """INSERT INTO telemetry.rate_limit_windows(key_id, window_epoch, request_count)
-               VALUES (%s, %s, 1)
+            """INSERT INTO telemetry.rate_limit_windows(key_id, window_epoch, request_count, created_by, updated_by)
+               VALUES (%s, %s, 1, %s, %s)
                ON CONFLICT(key_id, window_epoch)
-               DO UPDATE SET request_count = rate_limit_windows.request_count + 1
+               DO UPDATE SET request_count = rate_limit_windows.request_count + 1, updated_by = excluded.updated_by
                RETURNING request_count""",
-            (key_id, bucket),
+            (key_id, bucket, key_id, key_id),
         ).fetchone()
-        count = int(row["request_count"])
+        count = int(row["request_count"]) if row else 1
         if bucket % 5 == 0 and count == 1:
             connection.execute("DELETE FROM telemetry.rate_limit_windows WHERE window_epoch < %s", (bucket - 2,))
     if count > limit:
@@ -402,13 +464,14 @@ def record_login_failure(email: str, client_ip: str = "") -> tuple[bool, int]:
             if locked_str:
                 locked_any = True
             connection.execute(
-                """INSERT INTO access.admin_login_attempts(attempt_key, failures, first_failed_at, locked_until)
-                   VALUES (%s, %s, %s, %s)
+                """INSERT INTO access.admin_login_attempts(attempt_key, failures, first_failed_at, locked_until, created_by, updated_by)
+                   VALUES (%s, %s, %s, %s, %s, %s)
                    ON CONFLICT(attempt_key) DO UPDATE SET
                      failures = excluded.failures,
                      first_failed_at = CASE WHEN excluded.failures = 1 THEN excluded.first_failed_at ELSE admin_login_attempts.first_failed_at END,
-                     locked_until = excluded.locked_until""",
-                (attempt_key, failures, now_iso, locked_str),
+                     locked_until = excluded.locked_until,
+                     updated_by = excluded.updated_by""",
+                (attempt_key, failures, now_iso, locked_str, email.lower(), email.lower()),
             )
     return locked_any, ADMIN_LOGIN_LOCKOUT_MINUTES * 60 if locked_any else 0
 
@@ -428,9 +491,9 @@ def record_mcp_usage(key_id: str, tool_name: str, success: bool, duration_ms: in
         if not key:
             return
         connection.execute(
-            """INSERT INTO telemetry.api_activity(api_key_id, user_id, tool_name, success, duration_ms)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (key_id, key["user_id"], tool_name, bool(success), max(0, duration_ms)),
+            """INSERT INTO telemetry.api_activity(api_key_id, user_id, tool_name, success, duration_ms, created_by, updated_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (key_id, key["user_id"], tool_name, bool(success), max(0, duration_ms), key_id, key_id),
         )
         connection.execute(
             "UPDATE access.api_keys SET usage_count = usage_count + 1, last_used_at = NOW() WHERE id = %s",
@@ -447,10 +510,11 @@ def audit_admin_action(
     details: dict[str, Any] | None = None,
     admin_email: str = "",
 ) -> None:
+    actor = admin_email or (str(admin_user_id) if admin_user_id is not None else "system")
     with database() as connection:
         connection.execute(
-            """INSERT INTO telemetry.admin_audit(admin_user_id, admin_email, action, target_type, target_id, details_json)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO telemetry.admin_audit(admin_user_id, admin_email, action, target_type, target_id, details_json, created_by, updated_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 admin_user_id,
                 admin_email,
@@ -458,6 +522,8 @@ def audit_admin_action(
                 target_type,
                 target_id,
                 json.dumps(details) if details is not None else None,
+                actor,
+                actor,
             ),
         )
 
@@ -470,9 +536,9 @@ def create_user_session(user_id: str, *, client_ip: str = "", user_agent: str = 
     with database() as connection:
         connection.execute("DELETE FROM access.user_sessions WHERE expires_at <= %s", (now_iso,))
         connection.execute(
-            """INSERT INTO access.user_sessions(token_hash, user_id, ip_address, user_agent, last_seen_at, expires_at)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            (digest, user_id, client_ip[:80], user_agent[:200], now_iso, expires_at),
+            """INSERT INTO access.user_sessions(token_hash, user_id, ip_address, user_agent, last_seen_at, expires_at, created_by, updated_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (digest, user_id, client_ip[:80], user_agent[:200], now_iso, expires_at, user_id, user_id),
         )
         connection.execute("UPDATE access.api_users SET last_login_at = %s WHERE id = %s", (now_iso, user_id))
     return raw_token, expires_at
@@ -487,7 +553,7 @@ def authenticate_user_session(raw_token: str) -> dict[str, Any] | None:
         row = connection.execute(
             """SELECT s.token_hash, s.expires_at, s.ip_address, s.last_seen_at,
                       u.id, u.name, u.email, u.notes, u.role, u.approval_status,
-                      u.max_keys, u.max_rate_limit_per_min, u.is_active, u.created_at, u.last_login_at
+                      u.max_keys, u.max_rate_limit_per_min, u.is_active, u.created_by, u.updated_by, u.created_at, u.last_login_at
                FROM access.user_sessions s
                JOIN access.api_users u ON u.id = s.user_id
                WHERE s.token_hash = %s""",

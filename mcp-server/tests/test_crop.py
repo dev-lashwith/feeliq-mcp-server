@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import pytest
 
-from app.crop import CropDetectionError, detect_timetable_crop
+from app.vision.crop import CropDetectionError, detect_timetable_crop
 
 
 def make_test_page():

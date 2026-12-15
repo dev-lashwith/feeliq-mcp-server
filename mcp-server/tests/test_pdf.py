@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pymupdf
 
-from app.main import app
+from app.api.main import app
 
 
 def make_pdf(page_count: int = 1, table_on_page: int = 0) -> bytes:
@@ -57,7 +57,7 @@ def test_preview_selects_pdf_page_containing_the_table():
 
 
 def test_extract_reads_the_selected_pdf_page():
-    with patch("app.processing.extract_cell_texts", new_callable=AsyncMock) as mocked_extract:
+    with patch("app.documents.processing.extract_cell_texts", new_callable=AsyncMock) as mocked_extract:
         mocked_extract.return_value = json.dumps({"texts": [{"id": 0, "text": "Monday"}]})
         response = asyncio.run(post_pdf("/api/extract", make_pdf(page_count=2, table_on_page=1)))
 

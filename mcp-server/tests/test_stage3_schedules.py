@@ -4,9 +4,9 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-import app.database as database_module
-import app.document_api as document_api
-from app.mcp_server import (
+import app.core.database as database_module
+import app.documents.document_api as document_api
+from app.mcp.mcp_server import (
     approve_timetable,
     detect_schedule_clashes,
     find_free_faculty,
@@ -17,9 +17,8 @@ from app.mcp_server import (
     reindex_schedules,
     save_timetable_corrections,
     upload_image,
-    verify_faculty_extraction,
 )
-from app.schedule_parser import parse_cell_segments, parse_time_range, parse_timetable_slots
+from app.schedules.schedule_parser import parse_time_range, parse_timetable_slots
 
 
 async def _inline_threadpool(fn, *args):

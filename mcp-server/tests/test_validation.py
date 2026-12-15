@@ -2,8 +2,8 @@ import asyncio
 import pytest
 from io import BytesIO
 
-from app.main import Table, export
-from app.validation import TableValidationError, apply_cell_texts, validate_and_complete_table
+from app.api.main import Cell, Table, export
+from app.vision.validation import TableValidationError, apply_cell_texts, validate_and_complete_table
 
 
 def test_fills_omitted_empty_positions_and_keeps_merges():
@@ -71,12 +71,16 @@ def test_xlsx_export_preserves_merged_and_empty_cells():
         column_widths=[70, 140],
         row_heights=[30, 50],
             cells=[
-                {"row": 0, "column": 0, "rowspan": 1, "colspan": 2, "text": "Monday"},
-                {"row": 1, "column": 0, "text": "09:00"},
-                {"row": 1, "column": 1, "text": ""},
+                Cell(row=0, column=0, rowspan=1, colspan=2, text="Monday"),
+                Cell(row=1, column=0, text="09:00"),
+                Cell(row=1, column=1, text=""),
             ],
         ))
-        return b"".join([part async for part in response.body_iterator])
+        chunks = [
+            part.encode("utf-8") if isinstance(part, str) else bytes(part)
+            async for part in response.body_iterator
+        ]
+        return b"".join(chunks)
 
     payload = asyncio.run(make_export())
     workbook = load_workbook(BytesIO(payload))

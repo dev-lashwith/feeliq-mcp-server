@@ -1,5 +1,4 @@
 import base64
-import asyncio
 import re
 from contextlib import asynccontextmanager
 from io import BytesIO
@@ -12,18 +11,19 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
+from openpyxl.utils import get_column_letter
 from pydantic import BaseModel
 
-from .config import CORS_ALLOWED_ORIGINS, MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES
-from .crop import CropDetectionError, decode_upload, detect_timetable_crop
-from .grid import GridDetectionError, analyze_table_grid
-from .ollama_client import OllamaError, ollama_status
-from .validation import TableValidationError, validate_and_complete_table
-from .document_api import router as document_router
-from .mcp_server import mcp, mcp_http_app
-from .admin_security import authenticate_mcp_key, check_mcp_rate_limit, enforce_mcp_bearer_auth
-from .database import initialize_database
-from .processing import extract_table_from_crop
+from ..core.config import CORS_ALLOWED_ORIGINS, MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES
+from ..vision.crop import CropDetectionError, decode_upload, detect_timetable_crop
+from ..vision.grid import GridDetectionError, analyze_table_grid
+from ..vision.ollama_client import OllamaError, ollama_status
+from ..vision.validation import TableValidationError, validate_and_complete_table
+from ..documents.document_api import router as document_router
+from ..mcp.mcp_server import mcp, mcp_http_app
+from ..security.admin_security import authenticate_mcp_key, check_mcp_rate_limit, enforce_mcp_bearer_auth
+from ..core.database import initialize_database
+from ..documents.processing import extract_table_from_crop
 
 
 @asynccontextmanager
@@ -277,6 +277,8 @@ async def export(table: Table) -> StreamingResponse:
 
     workbook = Workbook()
     sheet = workbook.active
+    if sheet is None:
+        raise RuntimeError("Workbook has no active worksheet.")
     sheet.title = "Timetable"
     thin = Side(style="thin", color="536273")
     for row in range(checked["row_count"]):
@@ -287,7 +289,7 @@ async def export(table: Table) -> StreamingResponse:
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             cell.font = Font(name="Aptos", size=11)
     for column, pixel_width in enumerate(checked["column_widths"], start=1):
-        sheet.column_dimensions[sheet.cell(1, column).column_letter].width = max(3, pixel_width / 7)
+        sheet.column_dimensions[get_column_letter(column)].width = max(3, pixel_width / 7)
     for item in checked["cells"]:
         row, column = item["row"] + 1, item["column"] + 1
         sheet.cell(row, column).value = item["text"]
@@ -340,7 +342,7 @@ async def mcp_landing_page() -> JSONResponse:
     )
 
 
-app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("assets")), name="assets")
+app.mount("/assets", StaticFiles(directory=Path(__file__).resolve().parents[1] / "assets"), name="assets")
 
 # Mount after the existing API and documentation routes so their paths and behavior remain unchanged.
 app.mount("/", mcp_http_app)

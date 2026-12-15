@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from mcp.types import TextContent
 import pytest
 
-from app.mcp_api_main import app
+from app.mcp.mcp_api_main import app
 
 
 @pytest.fixture(scope="module")
@@ -17,7 +17,7 @@ def client():
 
 def authorize(monkeypatch) -> None:
     monkeypatch.setattr(
-        "app.mcp_api_main.authenticate_mcp_key",
+        "app.mcp.mcp_api_main.authenticate_mcp_key",
         lambda _key: {"key_id": "test-key", "user_id": 1},
     )
 
@@ -89,7 +89,7 @@ def test_unknown_tool_returns_404(client, monkeypatch):
 
 def test_tool_wrapper_returns_tool_json(client, monkeypatch):
     authorize(monkeypatch)
-    with patch("app.mcp_api_main.mcp.call_tool", new_callable=AsyncMock) as call_tool:
+    with patch("app.mcp.mcp_api_main.mcp.call_tool", new_callable=AsyncMock) as call_tool:
         call_tool.return_value = [TextContent(type="text", text=json.dumps({"documents": []}))]
         response = client.post(
             "/mcp/tools/list_documents",

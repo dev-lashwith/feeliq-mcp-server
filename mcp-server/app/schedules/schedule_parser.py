@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
-from .database import database, parse_json_field
+from ..core.database import database, parse_json_field
+from ..security.admin_security import current_mcp_actor
 
 
 _DAYS: dict[str, tuple[str, int]] = {
@@ -271,7 +271,7 @@ def parse_timetable_slots(
             start_str, _first_end, start_min, _first_end_min, first_label = col_times[c]
             end_col = c + cs - 1
             if end_col in col_times:
-                _, end_str, _, end_min, last_label = col_times[end_col]
+                _, end_str, _, end_min, _last_label = col_times[end_col]
                 slot_label = first_label if cs == 1 or end_col == c else f"{start_str}-{end_str}"
             else:
                 _, end_str, _, end_min, slot_label = col_times[c]
@@ -438,6 +438,7 @@ def sync_timetable_schedule(timetable_id: str) -> int:
         table = parse_json_field(latest["table_json"], {})
         extraction_data = parse_json_field(extraction_row["extraction_json"]) if extraction_row else None
 
+        actor = current_mcp_actor()
         parsed = parse_timetable_slots(table, metadata, extraction_data)
         for slot in parsed:
             connection.execute(
@@ -447,8 +448,8 @@ def sync_timetable_schedule(timetable_id: str) -> int:
                        start_minutes, end_minutes, is_break, raw_text,
                        subject_text, subject_code, faculty_name, faculty_abbr,
                        room, batch, class_name, stream, section, semester, academic_session,
-                       row_index, col_index
-                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       row_index, col_index, created_by, updated_by
+                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (
                     timetable_id,
                     latest["version_number"],
@@ -475,6 +476,8 @@ def sync_timetable_schedule(timetable_id: str) -> int:
                     str(metadata.get("academic_session") or ""),
                     slot["row_index"],
                     slot["col_index"],
+                    actor,
+                    actor,
                 ),
             )
     return len(parsed)

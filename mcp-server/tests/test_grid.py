@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 
-from app.grid import analyze_table_grid
+from app.vision.grid import analyze_table_grid
 
 
 def make_perspective_grid():
@@ -24,8 +24,8 @@ def make_perspective_grid():
             cv2.line(table, (x, y_lines[row]), (x, y_lines[row + 1]), (0, 0, 0), 2)
     cv2.putText(table, "MERGED", (26, 46), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1)
 
-    source = np.float32([[20, 20], [260, 20], [260, 200], [20, 200]])
-    target = np.float32([[27, 15], [273, 24], [263, 216], [17, 203]])
+    source = np.asarray([[20, 20], [260, 20], [260, 200], [20, 200]], dtype=np.float32)
+    target = np.asarray([[27, 15], [273, 24], [263, 216], [17, 203]], dtype=np.float32)
     transform = cv2.getPerspectiveTransform(source, target)
     return cv2.warpPerspective(table, transform, (width, height), borderValue=(255, 255, 255))
 

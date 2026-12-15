@@ -1,21 +1,21 @@
 import base64
 import json
 from io import BytesIO
+from typing import cast
 
+from fastapi import Request
 from openpyxl import load_workbook
 import pytest
 
-import app.admin_security as admin_security
-import app.database as database_module
-from app.mcp_api_main import mcp_landing_page, openapi_document, require_mcp_api_key
-from app.mcp_server import (
+import app.security.admin_security as admin_security
+import app.core.database as database_module
+from app.mcp.mcp_api_main import mcp_landing_page, openapi_document, require_mcp_api_key
+from app.mcp.mcp_server import (
     approve_timetable,
     audit_campus_schedules,
-    check_backend_status,
     delete_document,
     export_campus_schedule_report,
     find_proxy_teacher,
-    mcp,
     reindex_schedules,
     resource_schedule_clashes,
     resource_schedule_workload,
@@ -67,7 +67,7 @@ def test_rate_limiter_blocks_over_quota_with_429(monkeypatch, tmp_path):
     database_module.initialize_database()
     monkeypatch.setattr("asyncio.to_thread", _inline_to_thread)
     monkeypatch.setattr(
-        "app.mcp_api_main.authenticate_mcp_key",
+        "app.mcp.mcp_api_main.authenticate_mcp_key",
         lambda _k: {"key_id": "rl-key", "user_id": "u1", "scope": "read", "rate_limit_per_min": 2},
     )
 
@@ -117,7 +117,7 @@ def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, t
     class _DocReq:
         base_url = "http://localhost:8000/"
 
-    schema = json.loads(_run_coro(openapi_document(_DocReq())).body.decode("utf-8"))
+    schema = json.loads(_run_coro(openapi_document(cast(Request, _DocReq()))).body.decode("utf-8"))
     assert "/mcp/tools/export_campus_schedule_report" in schema["paths"]
     assert "/mcp/tools/find_free_faculty" in schema["paths"]
     assert "/mcp/tools/detect_schedule_clashes" in schema["paths"]
@@ -134,7 +134,7 @@ def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, t
 
 def test_rest_tool_call_handles_missing_mcp_request_context(monkeypatch):
     from mcp.server.fastmcp import Context
-    from app.mcp_server import _report_progress, mcp
+    from app.mcp.mcp_server import _report_progress, mcp
 
     ctx = Context(fastmcp=mcp)
     assert _run_coro(_report_progress(ctx, 0.1, 1.0, "progress")) is None

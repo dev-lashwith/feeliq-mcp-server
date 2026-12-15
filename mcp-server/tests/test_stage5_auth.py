@@ -1,14 +1,15 @@
 import hashlib
 import os
+from typing import cast
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 import pytest
 
-import app.admin_api as admin_api
-import app.admin_security as admin_security
-import app.database as database_module
-from app.mcp_api_main import require_mcp_api_key, whoami
+import app.admin.admin_api as admin_api
+import app.security.admin_security as admin_security
+import app.core.database as database_module
+from app.mcp.mcp_api_main import require_mcp_api_key, whoami
 
 
 async def _inline_to_thread(fn, *args, **kwargs):
@@ -33,7 +34,7 @@ class _FakeClient:
         self.host = host
 
 
-class _FakeRequest:
+class _FakeRequestObj:
     def __init__(
         self,
         path: str = "/mcp/whoami",
@@ -45,6 +46,15 @@ class _FakeRequest:
         self.method = method
         self.headers = headers or {}
         self.client = _FakeClient(client_host)
+
+
+def _FakeRequest(
+    path: str = "/mcp/whoami",
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    client_host: str = "127.0.0.1",
+) -> Request:
+    return cast(Request, _FakeRequestObj(path=path, method=method, headers=headers, client_host=client_host))
 
 
 def _setup_db(monkeypatch, tmp_path):
@@ -65,7 +75,7 @@ def _seed_admin(email: str = "admin@localhost", password: str = "StrongPass1234!
             (email, "Administrator", admin_security.hash_password(password)),
         )
         row = connection.execute("SELECT id, email, display_name FROM admin_users WHERE email = ?", (email,)).fetchone()
-    return dict(row)
+    return database_module.row_dict(row) or {}
 
 
 def test_password_600k_and_transparent_rehash(monkeypatch, tmp_path):
@@ -96,9 +106,11 @@ def test_password_600k_and_transparent_rehash(monkeypatch, tmp_path):
     )
     assert resp["access_token"]
     with database_module.database() as connection:
-        upgraded = connection.execute(
+        upgraded_row = connection.execute(
             "SELECT password_hash FROM admin_users WHERE email = ?", ("legacy@localhost",)
-        ).fetchone()["password_hash"]
+        ).fetchone()
+    assert upgraded_row is not None
+    upgraded = upgraded_row["password_hash"]
     assert upgraded.startswith(f"pbkdf2_sha256${admin_security.PASSWORD_HASH_ROUNDS}$")
     assert admin_security.verify_password(secret, upgraded)
 
@@ -134,10 +146,14 @@ def test_key_pepper_and_legacy_fallback(monkeypatch, tmp_path):
         )
     )
     with database_module.database() as connection:
-        stored_hash = connection.execute("SELECT key_hash FROM api_keys WHERE id = ?", (created["id"],)).fetchone()["key_hash"]
+        stored_row = connection.execute("SELECT key_hash FROM api_keys WHERE id = ?", (created["id"],)).fetchone()
+    assert stored_row is not None
+    stored_hash = stored_row["key_hash"]
     assert stored_hash == admin_security.key_digest(created["api_key"])
     assert stored_hash != admin_security.token_hash(created["api_key"])
-    assert admin_security.authenticate_mcp_key(created["api_key"])["key_id"] == created["id"]
+    peppered_auth = admin_security.authenticate_mcp_key(created["api_key"])
+    assert peppered_auth is not None
+    assert peppered_auth["key_id"] == created["id"]
 
 
 def test_auth_cache_and_immediate_invalidation(monkeypatch, tmp_path):
@@ -231,7 +247,9 @@ def test_key_rotation_immediate_and_grace(monkeypatch, tmp_path):
     assert rotated["rate_limit_per_min"] == 55
     assert rotated["allowed_cidrs"] == "127.0.0.1/32"
     assert admin_security.authenticate_mcp_key(k1["api_key"]) is None
-    assert admin_security.authenticate_mcp_key(rotated["api_key"])["key_id"] == rotated["id"]
+    rotated_auth = admin_security.authenticate_mcp_key(rotated["api_key"])
+    assert rotated_auth is not None
+    assert rotated_auth["key_id"] == rotated["id"]
 
     # Grace rotation leaves previous key active with bounded expiry while issuing new key.
     rotated_grace = _run_coro(
@@ -260,6 +278,7 @@ def test_admin_brute_force_lockout_and_session_management(monkeypatch, tmp_path)
     with pytest.raises(HTTPException) as locked_exc:
         _run_coro(admin_api.login(req, bad_payload))
     assert locked_exc.value.status_code == 429
+    assert locked_exc.value.headers is not None
     assert int(locked_exc.value.headers["Retry-After"]) > 0
 
     # Valid credentials are also blocked while locked out.
@@ -308,7 +327,6 @@ def test_mcp_whoami_returns_key_metadata(monkeypatch, tmp_path):
     )
 
     async def _call_whoami(_req):
-        import json
         return JSONResponse(await whoami())
 
     resp = _run_coro(
@@ -328,3 +346,60 @@ def test_mcp_whoami_returns_key_metadata(monkeypatch, tmp_path):
     assert body["rate_limit_per_min"] == 45
     assert body["allowed_cidrs"] == "127.0.0.1/32"
     assert body["user_email"] == "who@example.com"
+
+
+def test_api_key_default_expiry_auto_expires_and_blocks_auth_and_mutations(monkeypatch, tmp_path):
+    _setup_db(monkeypatch, tmp_path)
+    admin = _seed_admin("expiry@localhost", "TopSecretAdmin1!")
+    admin_ctx = {**admin, "token_hash": "t"}
+    user = _run_coro(
+        admin_api.create_user(
+            admin_api.UserCreate(name="Expiry User", email="expiry-user@example.com"),
+            admin=admin_ctx,
+        )
+    )
+    created = _run_coro(
+        admin_api.create_key(
+            admin_api.KeyCreate(user_id=user["id"], name="Timed Key", scope="read"),
+            admin=admin_ctx,
+        )
+    )
+    assert created["expires_at"] is not None
+    assert created["created_by"] == "expiry@localhost"
+    assert created["updated_by"] == "expiry@localhost"
+    assert admin_security.authenticate_mcp_key(created["api_key"]) is not None
+
+    with database_module.database() as connection:
+        connection.execute(
+            "UPDATE access.api_keys SET expires_at = '2020-01-01 00:00:00' WHERE id = %s",
+            (created["id"],),
+        )
+        connection.commit()
+    admin_security.invalidate_auth_cache(key_id=created["id"])
+
+    assert admin_security.authenticate_mcp_key(created["api_key"]) is None
+
+    with database_module.database() as connection:
+        row = connection.execute(
+            "SELECT status, updated_by FROM access.api_keys WHERE id = %s",
+            (created["id"],),
+        ).fetchone()
+    assert row is not None
+    assert row["status"] == "expired"
+    assert row["updated_by"] == "system"
+
+    expired_list = _run_coro(
+        admin_api.list_keys(user_id=user["id"], status="expired", scope=None, q="", limit=20, offset=0, admin=admin_ctx)
+    )
+    assert expired_list["total"] == 1
+    assert expired_list["keys"][0]["status"] == "expired"
+    assert expired_list["keys"][0]["created_by"] == "expiry@localhost"
+    assert expired_list["keys"][0]["updated_by"] == "system"
+
+    for blocked in (
+        admin_api.rotate_key(created["id"], admin_api.KeyRotateRequest(), admin=admin_ctx),
+        admin_api.update_key(created["id"], admin_api.KeyUpdate(name="Should Fail"), admin=admin_ctx),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            _run_coro(blocked)
+        assert exc.value.status_code == 409

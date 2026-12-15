@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -11,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from mcp.server.fastmcp.exceptions import ToolError
 
-from .admin_security import (
+from ..security.admin_security import (
     authenticate_mcp_key,
     check_mcp_rate_limit,
     current_mcp_auth_info,
@@ -20,14 +19,14 @@ from .admin_security import (
     enforce_mcp_bearer_auth,
     get_platform_settings,
 )
-from .config import CORS_ALLOWED_ORIGINS
-from .database import initialize_database
-from .document_api import get_page_crop as backend_get_page_crop
-from .document_api import get_page_image as backend_get_page_image
+from ..core.config import CORS_ALLOWED_ORIGINS
+from ..core.database import initialize_database
+from ..documents.document_api import get_page_crop as backend_get_page_crop
+from ..documents.document_api import get_page_image as backend_get_page_image
 from .mcp_openapi import build_openapi_schema, tool_result_payload
 from .mcp_server import mcp, mcp_http_app
-from .ollama_client import ollama_status
-from .studio_api import router as studio_router
+from ..vision.ollama_client import ollama_status
+from ..studio.studio_api import router as studio_router
 
 
 @asynccontextmanager
@@ -124,7 +123,7 @@ async def mcp_landing_page() -> JSONResponse:
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon() -> FileResponse:
-    return FileResponse(Path(__file__).with_name("assets") / "feeliq-emblem.png", media_type="image/png")
+    return FileResponse(Path(__file__).resolve().parents[1] / "assets" / "feeliq-emblem.png", media_type="image/png")
 
 
 @app.get("/openapi.json", summary="OpenAPI description of the MCP tools", include_in_schema=False)
@@ -161,7 +160,7 @@ async def page_crop_endpoint(page_id: str) -> Response:
 
 for _studio_route in studio_router.routes:
     app.router.routes.append(_studio_route)
-app.mount("/assets", StaticFiles(directory=Path(__file__).with_name("assets")), name="assets")
+app.mount("/assets", StaticFiles(directory=Path(__file__).resolve().parents[1] / "assets"), name="assets")
 
 # FastMCP owns the /mcp route within this mounted application.
 app.mount("/", mcp_http_app)
