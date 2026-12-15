@@ -39,3 +39,4 @@ SUPABASE_STORAGE_BUCKET = (
     os.getenv("SUPABASE_STORAGE_BUCKET", "timetable-files").strip() or "timetable-files"
 )
 USER_SESSION_TTL_HOURS = max(1, int(os.getenv("USER_SESSION_TTL_HOURS", "168")))
+DEFAULT_KEY_EXPIRY_DAYS = max(1, int(os.getenv("MCP_DEFAULT_KEY_EXPIRY_DAYS", "90")))

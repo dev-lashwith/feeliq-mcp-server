@@ -20,6 +20,7 @@ from ..security.admin_security import (
     authenticate_mcp_key,
     check_login_lockout,
     clear_login_failures,
+    expire_stale_api_keys,
     extract_client_ip,
     get_platform_settings,
     hash_password,
@@ -38,6 +39,7 @@ from ..core.config import (
     ADMIN_LOGIN_LOCKOUT_MINUTES,
     ADMIN_LOGIN_MAX_ATTEMPTS,
     AUTH_CACHE_TTL_SECONDS,
+    DEFAULT_KEY_EXPIRY_DAYS,
     MCP_KEY_PEPPER,
     MCP_RATE_LIMIT_PER_MIN,
     STORAGE_ROOT,
@@ -164,7 +166,10 @@ def _require_admin(credentials: HTTPAuthorizationCredentials | None = Depends(be
         raise HTTPException(status_code=401, detail="Admin session is invalid or expired.", headers={"WWW-Authenticate": "Bearer"})
     now_iso = utc_stamp()
     with database() as connection:
-        connection.execute("UPDATE access.admin_sessions SET last_seen_at = %s WHERE token_hash = %s", (now_iso, digest))
+        connection.execute(
+            "UPDATE access.admin_sessions SET last_seen_at = %s, updated_by = %s WHERE token_hash = %s",
+            (now_iso, row["email"], digest),
+        )
     return {
         "id": row["id"],
         "email": row["email"],
@@ -226,19 +231,22 @@ async def login(request: Request, payload: LoginRequest) -> dict:
     with database() as connection:
         if needs_password_rehash(user["password_hash"]):
             connection.execute(
-                "UPDATE access.admin_users SET password_hash = %s WHERE id = %s",
-                (hash_password(payload.password), user["id"]),
+                "UPDATE access.admin_users SET password_hash = %s, updated_by = %s WHERE id = %s",
+                (hash_password(payload.password), email, user["id"]),
             )
         connection.execute(
             "DELETE FROM access.admin_sessions WHERE admin_user_id = %s AND expires_at <= %s",
             (user["id"], now_iso),
         )
         connection.execute(
-            """INSERT INTO access.admin_sessions(token_hash, admin_user_id, expires_at, ip_address, user_agent, last_seen_at)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            (token_hash(raw_token), user["id"], expires_at, client_ip, user_agent, now_iso),
+            """INSERT INTO access.admin_sessions(token_hash, admin_user_id, expires_at, ip_address, user_agent, last_seen_at, created_by, updated_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (token_hash(raw_token), user["id"], expires_at, client_ip, user_agent, now_iso, email, email),
         )
-        connection.execute("UPDATE access.admin_users SET last_login_at = %s WHERE id = %s", (now_iso, user["id"]))
+        connection.execute(
+            "UPDATE access.admin_users SET last_login_at = %s, updated_by = %s WHERE id = %s",
+            (now_iso, email, user["id"]),
+        )
     audit_admin_action(user["id"], "admin.login", "admin_user", str(user["id"]), admin_email=user["email"])
     return {
         "access_token": raw_token,
@@ -320,12 +328,15 @@ async def change_password(request: Request, payload: PasswordChange, admin: dict
     client_ip = extract_client_ip(request)
     user_agent = (request.headers.get("user-agent") or "")[:300]
     with database() as connection:
-        connection.execute("UPDATE access.admin_users SET password_hash = %s WHERE id = %s", (hash_password(payload.new_password), admin["id"]))
+        connection.execute(
+            "UPDATE access.admin_users SET password_hash = %s, updated_by = %s WHERE id = %s",
+            (hash_password(payload.new_password), admin["email"], admin["id"]),
+        )
         connection.execute("DELETE FROM access.admin_sessions WHERE admin_user_id = %s", (admin["id"],))
         connection.execute(
-            """INSERT INTO access.admin_sessions(token_hash, admin_user_id, expires_at, ip_address, user_agent, last_seen_at)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            (digest, admin["id"], expires_at, client_ip, user_agent, now_iso),
+            """INSERT INTO access.admin_sessions(token_hash, admin_user_id, expires_at, ip_address, user_agent, last_seen_at, created_by, updated_by)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (digest, admin["id"], expires_at, client_ip, user_agent, now_iso, admin["email"], admin["email"]),
         )
     audit_admin_action(admin["id"], "admin.password_changed", "admin_user", str(admin["id"]), admin_email=admin["email"])
     return {"access_token": raw_token, "token_type": "bearer", "expires_at": expires_at}
@@ -349,6 +360,7 @@ async def metrics(admin: dict = Depends(_require_admin)) -> dict:
     since_24h = utc_stamp(now - timedelta(hours=24))
     soon_iso = utc_stamp(now + timedelta(days=14))
     with database() as connection:
+        expire_stale_api_keys(connection)
         counts = row_dict(
             connection.execute(
                 """SELECT
@@ -461,7 +473,7 @@ async def list_users(
         rows = connection.execute(
             f"""SELECT u.id, u.name, u.email, u.notes, u.role, u.approval_status,
                        u.max_keys, u.max_rate_limit_per_min, u.is_active, u.last_login_at,
-                       u.created_at, u.updated_at,
+                       u.created_by, u.updated_by, u.created_at, u.updated_at,
                        COUNT(DISTINCT CASE WHEN k.status = 'active' AND (k.expires_at IS NULL OR k.expires_at > %s) THEN k.id END) AS active_key_count,
                        COALESCE(SUM(k.usage_count), 0) AS total_calls
                 FROM access.api_users u LEFT JOIN access.api_keys k ON k.user_id = u.id
@@ -480,14 +492,15 @@ async def create_user(payload: UserCreate, admin: dict = Depends(_require_admin)
         raise HTTPException(status_code=422, detail="Name cannot be blank.")
     user_id = str(uuid.uuid4())
     now_iso = utc_stamp()
+    actor = str(admin.get("email") or "admin")
     try:
         with database() as connection:
             connection.execute(
                 """INSERT INTO access.api_users(
                        id, name, email, notes, approval_status, max_keys, max_rate_limit_per_min,
-                       is_active, created_at, updated_at
-                   ) VALUES (%s, %s, %s, %s, 'approved', %s, %s, TRUE, %s, %s)""",
-                (user_id, name, email, payload.notes.strip(), payload.max_keys, payload.max_rate_limit_per_min, now_iso, now_iso),
+                       is_active, created_by, updated_by, created_at, updated_at
+                   ) VALUES (%s, %s, %s, %s, 'approved', %s, %s, TRUE, %s, %s, %s, %s)""",
+                (user_id, name, email, payload.notes.strip(), payload.max_keys, payload.max_rate_limit_per_min, actor, actor, now_iso, now_iso),
             )
     except Exception as error:
         if _is_unique_violation(error):
@@ -503,6 +516,8 @@ async def create_user(payload: UserCreate, admin: dict = Depends(_require_admin)
         "max_keys": payload.max_keys,
         "max_rate_limit_per_min": payload.max_rate_limit_per_min,
         "is_active": True,
+        "created_by": actor,
+        "updated_by": actor,
     }
 
 
@@ -538,12 +553,13 @@ async def update_user(user_id: str, payload: UserUpdate, admin: dict = Depends(_
                 if payload.max_rate_limit_per_min is not None
                 else row.get("max_rate_limit_per_min")
             )
+        actor = str(admin.get("email") or "admin")
         connection.execute(
             """UPDATE access.api_users
                SET name = %s, notes = %s, is_active = %s, approval_status = %s,
-                   role = %s, max_keys = %s, max_rate_limit_per_min = %s, updated_at = %s
+                   role = %s, max_keys = %s, max_rate_limit_per_min = %s, updated_by = %s, updated_at = %s
                WHERE id = %s""",
-            (next_name, next_notes, next_active, next_approval, next_role, next_max_keys, next_max_rate, now_iso, user_id),
+            (next_name, next_notes, next_active, next_approval, next_role, next_max_keys, next_max_rate, actor, now_iso, user_id),
         )
         if payload.is_active is False or next_approval == "rejected":
             connection.execute(
@@ -553,7 +569,7 @@ async def update_user(user_id: str, payload: UserUpdate, admin: dict = Depends(_
             connection.execute("DELETE FROM access.user_sessions WHERE user_id = %s", (user_id,))
         updated = connection.execute(
             """SELECT id, name, email, notes, role, approval_status, max_keys, max_rate_limit_per_min,
-                      is_active, last_login_at, created_at, updated_at
+                      is_active, last_login_at, created_by, updated_by, created_at, updated_at
                FROM access.api_users WHERE id = %s""",
             (user_id,),
         ).fetchone()
@@ -583,7 +599,7 @@ async def reject_user(user_id: str, admin: dict = Depends(_require_admin)) -> di
 @router.get("/keys", summary="List API keys without exposing their secrets")
 async def list_keys(
     user_id: str | None = None,
-    status: str | None = Query(default=None, pattern="^(active|revoked)$"),
+    status: str | None = Query(default=None, pattern="^(active|revoked|expired)$"),
     scope: str | None = Query(default=None, pattern="^(read|extract|approve)$"),
     q: str = Query(default="", max_length=120),
     limit: int = Query(default=100, ge=1, le=500),
@@ -611,6 +627,7 @@ async def list_keys(
         params.extend([like, like, like, like, like])
     where = "WHERE " + " AND ".join(clauses) if clauses else ""
     with database() as connection:
+        expire_stale_api_keys(connection)
         total_row = row_dict(
             connection.execute(
                 f"SELECT COUNT(*) AS total FROM access.api_keys k JOIN access.api_users u ON u.id = k.user_id {where}",
@@ -622,7 +639,8 @@ async def list_keys(
             f"""SELECT k.id, k.user_id, u.name AS user_name, u.email AS user_email,
                        k.name, k.key_prefix, k.status, k.scope, k.rate_limit_per_min,
                        k.allowed_cidrs, k.rotated_from_id,
-                       k.usage_count, k.expires_at, k.last_used_at, k.created_at, k.revoked_at
+                       k.usage_count, k.expires_at, k.last_used_at,
+                       k.created_by, k.updated_by, k.created_at, k.updated_at, k.revoked_at
                 FROM access.api_keys k JOIN access.api_users u ON u.id = k.user_id {where}
                 ORDER BY k.created_at DESC LIMIT %s OFFSET %s""",
             [*params, limit, offset],
@@ -673,11 +691,17 @@ async def create_key(payload: KeyCreate, admin: dict = Depends(_require_admin)) 
     secret = f"{MCP_KEY_PREFIX}{secrets.token_urlsafe(32)}"
     key_id = str(uuid.uuid4())
     prefix = secret[:24]
-    expires_at = utc_stamp(utc_now() + timedelta(days=payload.expires_in_days)) if payload.expires_in_days else None
+    actor = str(admin.get("email") or "admin")
+    now = utc_now()
+    now_iso = utc_stamp(now)
+    expiry_days = payload.expires_in_days if payload.expires_in_days is not None else DEFAULT_KEY_EXPIRY_DAYS
+    expires_at = utc_stamp(now + timedelta(days=expiry_days))
     with database() as connection:
         connection.execute(
-            """INSERT INTO access.api_keys(id, user_id, name, key_prefix, key_hash, expires_at, scope, rate_limit_per_min, allowed_cidrs)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO access.api_keys(
+                   id, user_id, name, key_prefix, key_hash, status, expires_at,
+                   scope, rate_limit_per_min, allowed_cidrs, created_by, updated_by, created_at, updated_at
+               ) VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 key_id,
                 payload.user_id,
@@ -688,6 +712,10 @@ async def create_key(payload: KeyCreate, admin: dict = Depends(_require_admin)) 
                 payload.scope,
                 payload.rate_limit_per_min,
                 normalized_cidrs,
+                actor,
+                actor,
+                now_iso,
+                now_iso,
             ),
         )
     audit_admin_action(admin["id"], "api_key.created", "api_key", key_id, admin_email=admin["email"])
@@ -697,11 +725,15 @@ async def create_key(payload: KeyCreate, admin: dict = Depends(_require_admin)) 
         "name": name,
         "key_prefix": prefix,
         "api_key": secret,
+        "status": "active",
         "scope": payload.scope,
         "rate_limit_per_min": payload.rate_limit_per_min,
         "allowed_cidrs": normalized_cidrs,
         "expires_at": expires_at,
-        "created_at": utc_stamp(),
+        "created_by": actor,
+        "updated_by": actor,
+        "created_at": now_iso,
+        "updated_at": now_iso,
         "message": "Copy this key now. Its secret is shown only once.",
     }
 
@@ -713,7 +745,9 @@ async def rotate_key(key_id: str, payload: KeyRotateRequest | None = None, admin
     options = payload or KeyRotateRequest()
     now = utc_now()
     now_iso = utc_stamp(now)
+    actor = str(admin.get("email") or "admin")
     with database() as connection:
+        expire_stale_api_keys(connection)
         existing = connection.execute(
             """SELECT k.id, k.user_id, k.name, k.status, k.scope, k.rate_limit_per_min,
                       k.expires_at, k.allowed_cidrs, u.is_active AS user_active
@@ -735,22 +769,27 @@ async def rotate_key(key_id: str, payload: KeyRotateRequest | None = None, admin
         new_secret = f"{MCP_KEY_PREFIX}{secrets.token_urlsafe(32)}"
         new_key_id = str(uuid.uuid4())
         new_prefix = new_secret[:24]
+        new_expires_at = existing["expires_at"] or utc_stamp(now + timedelta(days=DEFAULT_KEY_EXPIRY_DAYS))
         connection.execute(
             """INSERT INTO access.api_keys(
-                   id, user_id, name, key_prefix, key_hash, expires_at, scope,
-                   rate_limit_per_min, allowed_cidrs, rotated_from_id
-               ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   id, user_id, name, key_prefix, key_hash, status, expires_at, scope,
+                   rate_limit_per_min, allowed_cidrs, rotated_from_id, created_by, updated_by, created_at, updated_at
+               ) VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 new_key_id,
                 existing["user_id"],
                 new_name,
                 new_prefix,
                 key_digest(new_secret),
-                existing["expires_at"],
+                new_expires_at,
                 existing["scope"],
                 existing["rate_limit_per_min"],
                 existing["allowed_cidrs"] or "",
                 key_id,
+                actor,
+                actor,
+                now_iso,
+                now_iso,
             ),
         )
 
@@ -770,13 +809,13 @@ async def rotate_key(key_id: str, payload: KeyRotateRequest | None = None, admin
                     pass
             prev_expires_at = utc_stamp(grace_cutoff)
             connection.execute(
-                "UPDATE access.api_keys SET expires_at = %s WHERE id = %s",
-                (prev_expires_at, key_id),
+                "UPDATE access.api_keys SET expires_at = %s, updated_by = %s, updated_at = %s WHERE id = %s",
+                (prev_expires_at, actor, now_iso, key_id),
             )
         else:
             connection.execute(
-                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s WHERE id = %s",
-                (now_iso, key_id),
+                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s, updated_by = %s, updated_at = %s WHERE id = %s",
+                (now_iso, actor, now_iso, key_id),
             )
 
     invalidate_auth_cache(key_id=key_id)
@@ -788,13 +827,17 @@ async def rotate_key(key_id: str, payload: KeyRotateRequest | None = None, admin
         "name": new_name,
         "key_prefix": new_prefix,
         "api_key": new_secret,
+        "status": "active",
         "scope": existing["scope"],
         "rate_limit_per_min": existing["rate_limit_per_min"],
         "allowed_cidrs": existing["allowed_cidrs"] or "",
-        "expires_at": existing["expires_at"],
+        "expires_at": new_expires_at,
         "previous_key_status": prev_status,
         "previous_key_expires_at": prev_expires_at,
+        "created_by": actor,
+        "updated_by": actor,
         "created_at": now_iso,
+        "updated_at": now_iso,
         "message": "Copy this rotated key now. Its secret is shown only once.",
     }
 
@@ -803,13 +846,18 @@ async def rotate_key(key_id: str, payload: KeyRotateRequest | None = None, admin
 async def update_key(key_id: str, payload: KeyUpdate, admin: dict = Depends(_require_admin)) -> dict:
     if not require_pg_uuid(key_id):
         raise HTTPException(status_code=404, detail="API key not found.")
+    actor = str(admin.get("email") or "admin")
+    now_iso = utc_stamp()
     with database() as connection:
+        expire_stale_api_keys(connection)
         existing = connection.execute(
             "SELECT id, name, scope, rate_limit_per_min, allowed_cidrs, status FROM access.api_keys WHERE id = %s",
             (key_id,),
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="API key not found.")
+        if existing["status"] == "expired":
+            raise HTTPException(status_code=409, detail="Expired API keys cannot be modified.")
         next_name = payload.name.strip() if payload.name is not None else existing["name"]
         if not next_name:
             raise HTTPException(status_code=422, detail="Key label cannot be blank.")
@@ -830,15 +878,17 @@ async def update_key(key_id: str, payload: KeyUpdate, admin: dict = Depends(_req
 
         connection.execute(
             """UPDATE access.api_keys
-               SET name = %s, scope = %s, rate_limit_per_min = %s, allowed_cidrs = %s
+               SET name = %s, scope = %s, rate_limit_per_min = %s, allowed_cidrs = %s,
+                   updated_by = %s, updated_at = %s
                WHERE id = %s""",
-            (next_name, next_scope, next_limit, next_cidrs, key_id),
+            (next_name, next_scope, next_limit, next_cidrs, actor, now_iso, key_id),
         )
         updated = connection.execute(
             """SELECT k.id, k.user_id, u.name AS user_name, u.email AS user_email,
                       k.name, k.key_prefix, k.status, k.scope, k.rate_limit_per_min,
                       k.allowed_cidrs, k.rotated_from_id, k.usage_count,
-                      k.expires_at, k.last_used_at, k.created_at, k.revoked_at
+                      k.expires_at, k.last_used_at, k.created_by, k.updated_by,
+                      k.created_at, k.updated_at, k.revoked_at
                FROM access.api_keys k JOIN access.api_users u ON u.id = k.user_id WHERE k.id = %s""",
             (key_id,),
         ).fetchone()
@@ -851,18 +901,21 @@ async def update_key(key_id: str, payload: KeyUpdate, admin: dict = Depends(_req
 async def revoke_key(key_id: str, admin: dict = Depends(_require_admin)) -> dict:
     if not require_pg_uuid(key_id):
         raise HTTPException(status_code=404, detail="API key not found.")
+    actor = str(admin.get("email") or "admin")
+    now_iso = utc_stamp()
     with database() as connection:
+        expire_stale_api_keys(connection)
         key = connection.execute("SELECT id, status FROM access.api_keys WHERE id = %s", (key_id,)).fetchone()
         if not key:
             raise HTTPException(status_code=404, detail="API key not found.")
         if key["status"] == "active":
             connection.execute(
-                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s WHERE id = %s",
-                (utc_stamp(), key_id),
+                "UPDATE access.api_keys SET status = 'revoked', revoked_at = %s, updated_by = %s, updated_at = %s WHERE id = %s",
+                (now_iso, actor, now_iso, key_id),
             )
     invalidate_auth_cache(key_id=key_id)
     audit_admin_action(admin["id"], "api_key.revoked", "api_key", key_id, admin_email=admin["email"])
-    return {"id": key_id, "status": "revoked"}
+    return {"id": key_id, "status": "revoked" if key["status"] == "active" else key["status"]}
 
 
 @router.delete("/keys/{key_id}", summary="Permanently delete an MCP API key")
@@ -1069,19 +1122,20 @@ async def create_admin(payload: AdminUserCreate, admin: dict = Depends(_require_
     display_name = payload.display_name.strip()
     if not display_name:
         raise HTTPException(status_code=422, detail="Display name cannot be blank.")
+    actor = str(admin.get("email") or "admin")
     try:
         with database() as connection:
             inserted = row_dict(
                 connection.execute(
-                    "INSERT INTO access.admin_users(email, display_name, password_hash, role) VALUES (%s, %s, %s, %s) RETURNING id",
-                    (email, display_name, hash_password(payload.password), payload.role),
+                    "INSERT INTO access.admin_users(email, display_name, password_hash, role, created_by, updated_by) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                    (email, display_name, hash_password(payload.password), payload.role, actor, actor),
                 ).fetchone()
             )
             if not inserted:
                 raise HTTPException(status_code=500, detail="Could not create admin user.")
             admin_id = inserted["id"]
             row = connection.execute(
-                """SELECT id, email, display_name, COALESCE(role, 'admin') AS role, is_active, created_at, last_login_at
+                """SELECT id, email, display_name, COALESCE(role, 'admin') AS role, is_active, created_by, updated_by, created_at, last_login_at
                    FROM access.admin_users WHERE id = %s""",
                 (admin_id,),
             ).fetchone()
@@ -1110,13 +1164,13 @@ async def update_admin(admin_id: int, payload: AdminUserUpdate, admin: dict = De
         next_role = payload.role or existing["role"]
         next_active = bool(payload.is_active) if payload.is_active is not None else bool(existing["is_active"])
         connection.execute(
-            "UPDATE access.admin_users SET display_name = %s, role = %s, is_active = %s WHERE id = %s",
-            (next_name, next_role, next_active, admin_id),
+            "UPDATE access.admin_users SET display_name = %s, role = %s, is_active = %s, updated_by = %s WHERE id = %s",
+            (next_name, next_role, next_active, str(admin.get("email") or "admin"), admin_id),
         )
         if payload.is_active is False:
             connection.execute("DELETE FROM access.admin_sessions WHERE admin_user_id = %s", (admin_id,))
         updated = connection.execute(
-            """SELECT id, email, display_name, COALESCE(role, 'admin') AS role, is_active, created_at, last_login_at
+            """SELECT id, email, display_name, COALESCE(role, 'admin') AS role, is_active, created_by, updated_by, created_at, last_login_at
                FROM access.admin_users WHERE id = %s""",
             (admin_id,),
         ).fetchone()

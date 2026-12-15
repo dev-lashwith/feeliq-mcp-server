@@ -308,27 +308,39 @@ export function ApiKeysTab({
       key: "status",
       header: "Status",
       sortable: true,
-      render: (k) => (
-        <Badge tone={k.status === "active" ? "ok" : "neutral"}>{k.status}</Badge>
-      ),
+      render: (k) => {
+        const isExpired =
+          k.status === "expired" ||
+          (k.status === "active" && Boolean(k.expires_at) && new Date(String(k.expires_at)) <= new Date());
+        if (k.status === "revoked") {
+          return <Badge tone="err">revoked</Badge>;
+        }
+        if (isExpired) {
+          return <Badge tone="warn">expired</Badge>;
+        }
+        return <Badge tone={k.status === "active" ? "ok" : "neutral"}>{k.status}</Badge>;
+      },
     },
     {
       key: "actions",
       header: "Actions",
       render: (k) => {
-        const isActive = k.status === "active";
+        const isExpired =
+          k.status === "expired" ||
+          (k.status === "active" && Boolean(k.expires_at) && new Date(String(k.expires_at)) <= new Date());
+        const isActive = k.status === "active" && !isExpired;
         return (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => openEditModal(k)}
-              leftIcon={<Edit3 size={12} aria-hidden="true" />}
-            >
-              Edit
-            </Button>
             {isActive ? (
               <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => openEditModal(k)}
+                  leftIcon={<Edit3 size={12} aria-hidden="true" />}
+                >
+                  Edit
+                </Button>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -445,7 +457,7 @@ export function ApiKeysTab({
             type="number"
             min={1}
             max={3650}
-            placeholder="Leave blank for no expiry"
+            placeholder="Default 90 days (1-3650)"
             value={newExpiryDays}
             onChange={(e) => setNewExpiryDays(e.target.value)}
           />

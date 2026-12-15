@@ -228,10 +228,19 @@ def _configure_connection(connection: sqlite3.Connection) -> None:
         pass
 
 
+_AUDIT_COLS: list[tuple[str, str]] = [
+    ("created_by", "TEXT NOT NULL DEFAULT 'system'"),
+    ("updated_by", "TEXT NOT NULL DEFAULT 'system'"),
+]
+
 _SQLITE_COLUMN_GUARDS: dict[str, list[tuple[str, str]]] = {
+    "admin_users": list(_AUDIT_COLS),
+    "admin_sessions": list(_AUDIT_COLS),
+    "admin_login_attempts": list(_AUDIT_COLS),
     "admin_audit": [
         ("admin_email", "TEXT NOT NULL DEFAULT ''"),
         ("details_json", "TEXT"),
+        *_AUDIT_COLS,
     ],
     "api_users": [
         ("password_hash", "TEXT"),
@@ -241,14 +250,124 @@ _SQLITE_COLUMN_GUARDS: dict[str, list[tuple[str, str]]] = {
         ("max_rate_limit_per_min", "INTEGER"),
         ("email_verified", "INTEGER NOT NULL DEFAULT 0"),
         ("last_login_at", "TEXT"),
+        *_AUDIT_COLS,
+    ],
+    "user_sessions": list(_AUDIT_COLS),
+    "api_keys": [
+        ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+        *_AUDIT_COLS,
     ],
     "documents": [
         ("owner_user_id", "TEXT REFERENCES api_users(id) ON DELETE SET NULL"),
+        *_AUDIT_COLS,
     ],
+    "pages": list(_AUDIT_COLS),
     "timetables": [
         ("owner_user_id", "TEXT REFERENCES api_users(id) ON DELETE SET NULL"),
+        *_AUDIT_COLS,
+    ],
+    "timetable_versions": list(_AUDIT_COLS),
+    "page_extractions": list(_AUDIT_COLS),
+    "verification_log": list(_AUDIT_COLS),
+    "subjects": list(_AUDIT_COLS),
+    "faculty": list(_AUDIT_COLS),
+    "schedule_slots": list(_AUDIT_COLS),
+    "api_activity": list(_AUDIT_COLS),
+    "rate_limit_windows": list(_AUDIT_COLS),
+    "platform_settings": [
+        ("created_by", "TEXT NOT NULL DEFAULT 'system'"),
     ],
 }
+
+
+def _ensure_sqlite_api_keys_status_check(connection: sqlite3.Connection) -> None:
+    """Allow 'expired' in api_keys.status CHECK constraint on existing SQLite DBs."""
+    ddl_row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'api_keys'"
+    ).fetchone()
+    if not ddl_row or "'expired'" in (ddl_row[0] or ""):
+        return
+    existing_cols = {row[1] for row in connection.execute("PRAGMA table_info(api_keys)")}
+    select_exprs = [
+        ("id", "id"),
+        ("user_id", "user_id"),
+        ("name", "name"),
+        ("key_prefix", "key_prefix"),
+        ("key_hash", "key_hash"),
+        ("status", "status"),
+        ("usage_count", "COALESCE(usage_count, 0)"),
+        ("expires_at", "expires_at"),
+        ("last_used_at", "last_used_at"),
+        ("created_at", "COALESCE(created_at, CURRENT_TIMESTAMP)"),
+        ("revoked_at", "revoked_at"),
+        ("scope", "COALESCE(scope, 'approve')"),
+        ("rate_limit_per_min", "rate_limit_per_min"),
+        ("allowed_cidrs", "COALESCE(allowed_cidrs, '')"),
+        ("rotated_from_id", "rotated_from_id"),
+        ("created_by", "COALESCE(created_by, 'system')"),
+        ("updated_by", "COALESCE(updated_by, 'system')"),
+        ("updated_at", "COALESCE(updated_at, '')"),
+    ]
+    defaults = {
+        "usage_count": "0",
+        "expires_at": "NULL",
+        "last_used_at": "NULL",
+        "created_at": "CURRENT_TIMESTAMP",
+        "revoked_at": "NULL",
+        "scope": "'approve'",
+        "rate_limit_per_min": "NULL",
+        "allowed_cidrs": "''",
+        "rotated_from_id": "NULL",
+        "created_by": "'system'",
+        "updated_by": "'system'",
+        "updated_at": "''",
+    }
+    select_clause = ", ".join(
+        expr if col in existing_cols else f"{defaults[col]} AS {col}"
+        for col, expr in select_exprs
+    )
+    connection.execute("PRAGMA foreign_keys = OFF")
+    try:
+        connection.executescript(
+            f"""
+            BEGIN IMMEDIATE;
+            CREATE TABLE api_keys_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES api_users(id) ON DELETE RESTRICT,
+                name TEXT NOT NULL,
+                key_prefix TEXT NOT NULL,
+                key_hash TEXT NOT NULL UNIQUE,
+                status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked', 'expired')),
+                usage_count INTEGER NOT NULL DEFAULT 0,
+                expires_at TEXT,
+                last_used_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                revoked_at TEXT,
+                scope TEXT NOT NULL DEFAULT 'approve',
+                rate_limit_per_min INTEGER,
+                allowed_cidrs TEXT NOT NULL DEFAULT '',
+                rotated_from_id TEXT,
+                created_by TEXT NOT NULL DEFAULT 'system',
+                updated_by TEXT NOT NULL DEFAULT 'system',
+                updated_at TEXT NOT NULL DEFAULT ''
+            );
+            INSERT INTO api_keys_new(
+                id, user_id, name, key_prefix, key_hash, status, usage_count,
+                expires_at, last_used_at, created_at, revoked_at, scope,
+                rate_limit_per_min, allowed_cidrs, rotated_from_id,
+                created_by, updated_by, updated_at
+            )
+            SELECT {select_clause} FROM api_keys;
+            DROP TABLE api_keys;
+            ALTER TABLE api_keys_new RENAME TO api_keys;
+            CREATE INDEX IF NOT EXISTS api_keys_user_idx ON api_keys(user_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS api_keys_hash_idx ON api_keys(key_hash);
+            CREATE INDEX IF NOT EXISTS idx_api_keys_rotated_from ON api_keys(rotated_from_id);
+            COMMIT;
+            """
+        )
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")
 
 
 def _ensure_sqlite_schema_parity(connection: sqlite3.Connection) -> None:
@@ -261,6 +380,8 @@ def _ensure_sqlite_schema_parity(connection: sqlite3.Connection) -> None:
         for col_name, col_ddl in specs:
             if col_name not in existing_cols:
                 connection.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}")
+    if "api_keys" in tables:
+        _ensure_sqlite_api_keys_status_check(connection)
 
 
 def _ensure_postgres_schema_parity(pool: Any) -> None:

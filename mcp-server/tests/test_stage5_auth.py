@@ -346,3 +346,60 @@ def test_mcp_whoami_returns_key_metadata(monkeypatch, tmp_path):
     assert body["rate_limit_per_min"] == 45
     assert body["allowed_cidrs"] == "127.0.0.1/32"
     assert body["user_email"] == "who@example.com"
+
+
+def test_api_key_default_expiry_auto_expires_and_blocks_auth_and_mutations(monkeypatch, tmp_path):
+    _setup_db(monkeypatch, tmp_path)
+    admin = _seed_admin("expiry@localhost", "TopSecretAdmin1!")
+    admin_ctx = {**admin, "token_hash": "t"}
+    user = _run_coro(
+        admin_api.create_user(
+            admin_api.UserCreate(name="Expiry User", email="expiry-user@example.com"),
+            admin=admin_ctx,
+        )
+    )
+    created = _run_coro(
+        admin_api.create_key(
+            admin_api.KeyCreate(user_id=user["id"], name="Timed Key", scope="read"),
+            admin=admin_ctx,
+        )
+    )
+    assert created["expires_at"] is not None
+    assert created["created_by"] == "expiry@localhost"
+    assert created["updated_by"] == "expiry@localhost"
+    assert admin_security.authenticate_mcp_key(created["api_key"]) is not None
+
+    with database_module.database() as connection:
+        connection.execute(
+            "UPDATE access.api_keys SET expires_at = '2020-01-01 00:00:00' WHERE id = %s",
+            (created["id"],),
+        )
+        connection.commit()
+    admin_security.invalidate_auth_cache(key_id=created["id"])
+
+    assert admin_security.authenticate_mcp_key(created["api_key"]) is None
+
+    with database_module.database() as connection:
+        row = connection.execute(
+            "SELECT status, updated_by FROM access.api_keys WHERE id = %s",
+            (created["id"],),
+        ).fetchone()
+    assert row is not None
+    assert row["status"] == "expired"
+    assert row["updated_by"] == "system"
+
+    expired_list = _run_coro(
+        admin_api.list_keys(user_id=user["id"], status="expired", scope=None, q="", limit=20, offset=0, admin=admin_ctx)
+    )
+    assert expired_list["total"] == 1
+    assert expired_list["keys"][0]["status"] == "expired"
+    assert expired_list["keys"][0]["created_by"] == "expiry@localhost"
+    assert expired_list["keys"][0]["updated_by"] == "system"
+
+    for blocked in (
+        admin_api.rotate_key(created["id"], admin_api.KeyRotateRequest(), admin=admin_ctx),
+        admin_api.update_key(created["id"], admin_api.KeyUpdate(name="Should Fail"), admin=admin_ctx),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            _run_coro(blocked)
+        assert exc.value.status_code == 409

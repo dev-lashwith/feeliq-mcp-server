@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from ..core.database import database, parse_json_field
+from ..security.admin_security import current_mcp_actor
 
 
 _DAYS: dict[str, tuple[str, int]] = {
@@ -437,6 +438,7 @@ def sync_timetable_schedule(timetable_id: str) -> int:
         table = parse_json_field(latest["table_json"], {})
         extraction_data = parse_json_field(extraction_row["extraction_json"]) if extraction_row else None
 
+        actor = current_mcp_actor()
         parsed = parse_timetable_slots(table, metadata, extraction_data)
         for slot in parsed:
             connection.execute(
@@ -446,8 +448,8 @@ def sync_timetable_schedule(timetable_id: str) -> int:
                        start_minutes, end_minutes, is_break, raw_text,
                        subject_text, subject_code, faculty_name, faculty_abbr,
                        room, batch, class_name, stream, section, semester, academic_session,
-                       row_index, col_index
-                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       row_index, col_index, created_by, updated_by
+                   ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (
                     timetable_id,
                     latest["version_number"],
@@ -474,6 +476,8 @@ def sync_timetable_schedule(timetable_id: str) -> int:
                     str(metadata.get("academic_session") or ""),
                     slot["row_index"],
                     slot["col_index"],
+                    actor,
+                    actor,
                 ),
             )
     return len(parsed)

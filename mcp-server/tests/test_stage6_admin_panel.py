@@ -66,6 +66,8 @@ def _setup_db(monkeypatch, tmp_path):
 def test_paginated_users_keys_and_user_edit(monkeypatch, tmp_path):
     admin_ctx = _setup_db(monkeypatch, tmp_path)
     u1 = _run_coro(admin_api.create_user(admin_api.UserCreate(name="Alpha Team", email="alpha@example.com", notes="CSE"), admin=admin_ctx))
+    assert u1["created_by"] == "root@localhost"
+    assert u1["updated_by"] == "root@localhost"
     u2 = _run_coro(admin_api.create_user(admin_api.UserCreate(name="Beta Team", email="beta@example.com", notes="ISE"), admin=admin_ctx))
     u3 = _run_coro(admin_api.create_user(admin_api.UserCreate(name="Gamma Team", email="gamma@example.com"), admin=admin_ctx))
 
@@ -83,6 +85,8 @@ def test_paginated_users_keys_and_user_edit(monkeypatch, tmp_path):
     assert edited["name"] == "Gamma Updated"
     assert edited["notes"] == "AIML"
     assert edited["is_active"] == 1
+    assert edited["created_by"] == "root@localhost"
+    assert edited["updated_by"] == "root@localhost"
 
     _run_coro(admin_api.create_key(admin_api.KeyCreate(user_id=u1["id"], name="ReadKey", scope="read"), admin=admin_ctx))
     _run_coro(admin_api.create_key(admin_api.KeyCreate(user_id=u1["id"], name="ExtractKey", scope="extract", allowed_cidrs="10.1.0.0/16"), admin=admin_ctx))
@@ -251,6 +255,8 @@ def test_platform_controls_signup_approvals_quotas_and_doc_moderation(monkeypatc
     # Admin approves user & sets custom max_keys=1 + max_rate_limit_per_min=30.
     approved = _run_coro(admin_api.approve_user(uid, admin=admin_ctx))
     assert approved["approval_status"] == "approved"
+    assert approved["created_by"] == "lead@college.edu"
+    assert approved["updated_by"] == "root@localhost"
     quota_upd = _run_coro(
         admin_api.update_user(
             uid,

@@ -56,6 +56,7 @@ export interface KeysTabProps {
 
 function getKeyStatusBadge(key: AdminApiKey): { label: string; tone: BadgeTone } {
   if (key.status === "revoked") return { label: "Revoked", tone: "err" };
+  if (key.status === "expired") return { label: "Expired", tone: "warn" };
   if (key.expires_at && new Date(key.expires_at) <= new Date()) {
     return { label: "Expired", tone: "warn" };
   }
@@ -135,7 +136,7 @@ export function KeysTab({
       setCreateScope("approve");
       setCreateRate("");
       setCreateCidrs("");
-      setCreateExpiry("");
+      setCreateExpiry("90");
       setCreateOpen(true);
     } catch (err) {
       onNotify(
@@ -295,7 +296,7 @@ export function KeysTab({
         <div>
           <div style={{ fontWeight: 600 }}>{row.name}</div>
           <div className="fq-mono" style={{ fontSize: 11.5, color: "var(--color-ink-muted)" }}>
-            {row.key_prefix}••••••
+            {row.key_prefix}••••••{row.created_by ? ` · by ${row.created_by}` : ""}
           </div>
         </div>
       ),
@@ -369,7 +370,7 @@ export function KeysTab({
       align: "right",
       render: (row) => (
         <div className="fq-admin-row-actions">
-          {row.status === "active" ? (
+          {getKeyStatusBadge(row).label === "Active" ? (
             <>
               <Button
                 variant="secondary"
@@ -457,6 +458,7 @@ export function KeysTab({
               options={[
                 { value: "", label: "All statuses" },
                 { value: "active", label: "Active" },
+                { value: "expired", label: "Expired" },
                 { value: "revoked", label: "Revoked" },
               ]}
             />
@@ -567,10 +569,10 @@ export function KeysTab({
               value={createExpiry}
               onChange={(e) => setCreateExpiry(e.target.value)}
               options={[
-                { value: "", label: "Never expires" },
                 { value: "30", label: "30 days" },
-                { value: "90", label: "90 days" },
+                { value: "90", label: "90 days (default)" },
                 { value: "365", label: "1 year" },
+                { value: "", label: "Server default (90 days)" },
               ]}
             />
           </div>

@@ -23,10 +23,17 @@ import pytest
 
 import app.core.config as config_module
 import app.core.database as database_module
+import app.core.storage_backend as storage_backend_module
 
 
 @pytest.fixture(autouse=True)
 def force_sqlite(monkeypatch):
     monkeypatch.setattr(database_module, "DATABASE_URL", "")
     monkeypatch.setattr(config_module, "DATABASE_URL", "")
+    monkeypatch.setattr(config_module, "SUPABASE_URL", "")
+    monkeypatch.setattr(config_module, "SUPABASE_SECRET_KEY", "")
+    monkeypatch.setattr(storage_backend_module, "SUPABASE_URL", "")
+    monkeypatch.setattr(storage_backend_module, "SUPABASE_SECRET_KEY", "")
     monkeypatch.setenv("DATABASE_URL", "")
+    monkeypatch.setenv("SUPABASE_URL", "")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "")
