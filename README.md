@@ -171,6 +171,22 @@ docker compose down
   ```
   Open `http://127.0.0.1:8080` using System `PostgreSQL`, Server `host.docker.internal:5432`, User `postgres`, Password `POSTGRES_PASSWORD`, Database `postgres`.
 
+### Migrating Application Data Between Machines
+
+To move **only application data** (PostgreSQL + `/data` files, excluding Ollama weights) to another Docker host without creating blank tables:
+
+1. **Export on the old machine:**
+   ```powershell
+   .\scripts\migrate-data.ps1 export
+   ```
+   *(Creates `backups/migration-<timestamp>/` containing `postgres.dump`, `timetable-data.tar.gz`, and `manifest.json` with SHA-256 checksums. On Linux/macOS use `./scripts/migrate-data.sh export`.)*
+2. **Copy that backup folder and `.env` securely** to the cloned repo on the new machine (never push them to GitHub; `backups/`, `*.dump`, and `*.tar.gz` are gitignored).
+3. **Import on the new machine:**
+   ```powershell
+   .\scripts\migrate-data.ps1 import -BackupDir .\backups\migration-<timestamp>
+   ```
+   The script verifies SHA-256 checksums, restores `postgres.dump` (including `public.schema_migrations`) and `/data` **before** starting `mcp-api` / `admin-api` so existing rows are preserved cleanly, and then starts the stack. Pass `-Force` (`--force` in `.sh`) only if intentionally overwriting an already populated database.
+
 ---
 
 ## Connect AI Agents & Developer Studio
