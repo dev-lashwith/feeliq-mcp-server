@@ -120,3 +120,39 @@ def test_streamable_http_exposes_tools_and_reuses_saved_document_pipeline(isolat
         }, session_id)
         snapshot = json.loads(read_event_stream(saved)["result"]["content"][0]["text"])
         assert snapshot["original_extraction"]["cells"][0]["text"] == "Mon"
+
+
+def test_mcp_accepts_docker_proxy_host_and_workbench_origin():
+    import asyncio
+    from starlette.requests import Request
+    from mcp.server.transport_security import TransportSecurityMiddleware
+    from app.mcp.mcp_server import _build_mcp_transport_security
+
+    security = TransportSecurityMiddleware(_build_mcp_transport_security())
+    assert "mcp-api:*" in security.settings.allowed_hosts
+    assert "http://127.0.0.1:*" in security.settings.allowed_origins
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/mcp",
+        "headers": [
+            (b"host", b"mcp-api:8000"),
+            (b"origin", b"http://127.0.0.1:3030"),
+            (b"content-type", b"application/json"),
+        ],
+    }
+    req = Request(scope)
+    assert asyncio.run(security.validate_request(req, is_post=True)) is None
+
+    bad_req = Request({
+        "type": "http",
+        "method": "POST",
+        "path": "/mcp",
+        "headers": [
+            (b"host", b"evil.attacker:8000"),
+            (b"content-type", b"application/json"),
+        ],
+    })
+    blocked = asyncio.run(security.validate_request(bad_req, is_post=True))
+    assert blocked is not None and blocked.status_code == 421
