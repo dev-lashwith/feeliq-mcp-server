@@ -394,21 +394,21 @@ def check_mcp_rate_limit(key_id: str, key_limit: int | None = None) -> tuple[boo
     else:
         settings = get_platform_settings()
         limit = int(settings.get("default_rate_limit_per_min") or MCP_RATE_LIMIT_PER_MIN)
-    if not limit or limit <= 0:
+    if not limit or limit <= 0 or not require_pg_uuid(key_id):
         return True, 0, 0, 0
     now_sec = time.time()
     bucket = int(now_sec // 60)
     reset_sec = max(1, 60 - int(now_sec % 60))
     with database() as connection:
         row = connection.execute(
-            """INSERT INTO telemetry.rate_limit_windows(key_id, window_epoch, request_count, created_by, updated_by)
+            """INSERT INTO telemetry.rate_limit_windows(key_id, window_epoch, hit_count, created_by, updated_by)
                VALUES (%s, %s, 1, %s, %s)
                ON CONFLICT(key_id, window_epoch)
-               DO UPDATE SET request_count = rate_limit_windows.request_count + 1, updated_by = excluded.updated_by
-               RETURNING request_count""",
+               DO UPDATE SET hit_count = rate_limit_windows.hit_count + 1, updated_by = excluded.updated_by
+               RETURNING hit_count""",
             (key_id, bucket, key_id, key_id),
         ).fetchone()
-        count = int(row["request_count"]) if row else 1
+        count = int(row["hit_count"]) if row else 1
         if bucket % 5 == 0 and count == 1:
             connection.execute("DELETE FROM telemetry.rate_limit_windows WHERE window_epoch < %s", (bucket - 2,))
     if count > limit:

@@ -45,7 +45,7 @@ from ..core.config import (
     STORAGE_ROOT,
     TRUST_PROXY_HEADERS,
 )
-from ..core.database import database, database_health, is_postgres, require_pg_uuid, row_dict
+from ..core.database import MIGRATIONS_PATH, database, database_health, require_pg_uuid, row_dict
 from ..core.storage_backend import delete_document_assets, storage_mode
 
 
@@ -1206,16 +1206,9 @@ async def unlock_attempt(attempt_key: str, admin: dict = Depends(_require_admin)
 async def system_status(admin: dict = Depends(_require_admin)) -> dict:
     health = database_health()
     now_iso = utc_stamp()
-    journal_mode = "postgres-pool" if is_postgres() else "wal"
-    migrations_count = 0
+    journal_mode = "postgres-pool"
+    migrations_count = len(list(MIGRATIONS_PATH.glob("*.sql"))) if MIGRATIONS_PATH.exists() else 0
     with database() as connection:
-        if not is_postgres():
-            jm_row = row_dict(connection.execute("PRAGMA journal_mode").fetchone()) or {}
-            journal_mode = str(jm_row.get("journal_mode") or next(iter(jm_row.values()), journal_mode))
-            mig_row = row_dict(connection.execute("SELECT COUNT(*) AS count FROM schema_migrations").fetchone()) or {}
-            migrations_count = int(mig_row.get("count", 0))
-        else:
-            migrations_count = 1
         doc_stats = row_dict(
             connection.execute(
                 """SELECT

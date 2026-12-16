@@ -59,9 +59,6 @@ def _FakeRequest(
 
 def _setup_db(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     with admin_security._cache_lock:
         admin_security._auth_cache.clear()
     database_module.initialize_database()
@@ -71,10 +68,10 @@ def _setup_db(monkeypatch, tmp_path):
 def _seed_admin(email: str = "admin@localhost", password: str = "StrongPass1234!") -> dict:
     with database_module.database() as connection:
         connection.execute(
-            "INSERT INTO admin_users(email, display_name, password_hash) VALUES (?, ?, ?)",
+            "INSERT INTO access.admin_users(email, display_name, password_hash) VALUES (%s, %s, %s)",
             (email, "Administrator", admin_security.hash_password(password)),
         )
-        row = connection.execute("SELECT id, email, display_name FROM admin_users WHERE email = ?", (email,)).fetchone()
+        row = connection.execute("SELECT id, email, display_name FROM access.admin_users WHERE email = %s", (email,)).fetchone()
     return database_module.row_dict(row) or {}
 
 
@@ -94,7 +91,7 @@ def test_password_600k_and_transparent_rehash(monkeypatch, tmp_path):
 
     with database_module.database() as connection:
         connection.execute(
-            "INSERT INTO admin_users(email, display_name, password_hash) VALUES (?, ?, ?)",
+            "INSERT INTO access.admin_users(email, display_name, password_hash) VALUES (%s, %s, %s)",
             ("legacy@localhost", "Legacy Admin", legacy_hash),
         )
 
@@ -107,7 +104,7 @@ def test_password_600k_and_transparent_rehash(monkeypatch, tmp_path):
     assert resp["access_token"]
     with database_module.database() as connection:
         upgraded_row = connection.execute(
-            "SELECT password_hash FROM admin_users WHERE email = ?", ("legacy@localhost",)
+            "SELECT password_hash FROM access.admin_users WHERE email = %s", ("legacy@localhost",)
         ).fetchone()
     assert upgraded_row is not None
     upgraded = upgraded_row["password_hash"]
@@ -116,18 +113,21 @@ def test_password_600k_and_transparent_rehash(monkeypatch, tmp_path):
 
 
 def test_key_pepper_and_legacy_fallback(monkeypatch, tmp_path):
+    import uuid
+
     _setup_db(monkeypatch, tmp_path)
     admin = _seed_admin()
     user = _run_coro(
         admin_api.create_user(admin_api.UserCreate(name="Service A", email="svc@example.com"), admin={**admin, "token_hash": "t"})
     )
 
+    legacy_key_id = str(uuid.uuid4())
     legacy_secret = f"{admin_security.MCP_KEY_PREFIX}legacy_unpeppered_secret"
     with database_module.database() as connection:
         connection.execute(
-            """INSERT INTO api_keys(id, user_id, name, key_prefix, key_hash, scope)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            ("legacy-key-1", user["id"], "Legacy", legacy_secret[:24], admin_security.token_hash(legacy_secret), "read"),
+            """INSERT INTO access.api_keys(id, user_id, name, key_prefix, key_hash, scope)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (legacy_key_id, user["id"], "Legacy", legacy_secret[:24], admin_security.token_hash(legacy_secret), "read"),
         )
 
     monkeypatch.setattr(admin_security, "MCP_KEY_PEPPER", "prod-pepper-xyz")
@@ -136,7 +136,7 @@ def test_key_pepper_and_legacy_fallback(monkeypatch, tmp_path):
     # Legacy unpeppered key still authenticates when pepper is enabled.
     legacy_auth = admin_security.authenticate_mcp_key(legacy_secret)
     assert legacy_auth is not None
-    assert legacy_auth["key_id"] == "legacy-key-1"
+    assert legacy_auth["key_id"] == legacy_key_id
 
     # Newly created key uses peppered HMAC digest (raw SHA-256 differs from stored key_hash).
     created = _run_coro(
@@ -146,7 +146,7 @@ def test_key_pepper_and_legacy_fallback(monkeypatch, tmp_path):
         )
     )
     with database_module.database() as connection:
-        stored_row = connection.execute("SELECT key_hash FROM api_keys WHERE id = ?", (created["id"],)).fetchone()
+        stored_row = connection.execute("SELECT key_hash FROM access.api_keys WHERE id = %s", (created["id"],)).fetchone()
     assert stored_row is not None
     stored_hash = stored_row["key_hash"]
     assert stored_hash == admin_security.key_digest(created["api_key"])

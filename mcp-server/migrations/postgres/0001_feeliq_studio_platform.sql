@@ -1,6 +1,7 @@
 -- FeelIQ Timetable Studio & Platform — PostgreSQL 17 Production Schema (Supabase)
 
 -- 1. Extensions inside Supabase's dedicated extensions schema
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;

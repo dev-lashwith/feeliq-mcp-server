@@ -59,16 +59,25 @@ def test_api_key_scopes_enforce_read_extract_and_approve():
         admin_security.current_mcp_key_scope.reset(tok)
 
 
-def test_rate_limiter_blocks_over_quota_with_429(monkeypatch, tmp_path):
-    storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
-    database_module.initialize_database()
+def test_rate_limiter_blocks_over_quota_with_429(monkeypatch):
+    import uuid
+
+    user_id = str(uuid.uuid4())
+    key_id = str(uuid.uuid4())
+    with database_module.database() as connection:
+        connection.execute(
+            "INSERT INTO access.api_users(id, name, email) VALUES (%s, 'RL User', 'rl@example.com')",
+            (user_id,),
+        )
+        connection.execute(
+            """INSERT INTO access.api_keys(id, user_id, name, key_prefix, key_hash, scope, rate_limit_per_min)
+               VALUES (%s, %s, 'RL Key', 'tt_rl', 'rl-hash-1', 'read', 2)""",
+            (key_id, user_id),
+        )
     monkeypatch.setattr("asyncio.to_thread", _inline_to_thread)
     monkeypatch.setattr(
         "app.mcp.mcp_api_main.authenticate_mcp_key",
-        lambda _k: {"key_id": "rl-key", "user_id": "u1", "scope": "read", "rate_limit_per_min": 2},
+        lambda _k: {"key_id": key_id, "user_id": user_id, "scope": "read", "rate_limit_per_min": 2},
     )
 
     class _DummyURL:
@@ -96,13 +105,7 @@ def test_rate_limiter_blocks_over_quota_with_429(monkeypatch, tmp_path):
     assert int(r3.headers["Retry-After"]) >= 1
 
 
-def test_consolidated_report_export_resources_prompts_and_openapi(monkeypatch, tmp_path):
-    storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
-    database_module.initialize_database()
-
+def test_consolidated_report_export_resources_prompts_and_openapi():
     report = _run_coro(export_campus_schedule_report())
     assert report["filename"] == "campus_schedule_report.xlsx"
     wb = load_workbook(BytesIO(base64.b64decode(report["file_base64"])))

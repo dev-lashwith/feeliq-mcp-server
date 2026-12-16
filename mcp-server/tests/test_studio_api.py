@@ -45,11 +45,6 @@ def _FakeRequest(
 
 
 def _setup_db(monkeypatch, tmp_path):
-    storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_URL", "")
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     with admin_security._cache_lock:
         admin_security._auth_cache.clear()
     admin_security.invalidate_platform_settings_cache()

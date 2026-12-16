@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 import pymupdf
 import pytest
 
-import app.core.database as database_module
 import app.documents.document_api as document_api
 from app.api.main import app
 
@@ -14,9 +13,6 @@ from app.api.main import app
 @pytest.fixture
 def isolated_store(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
     monkeypatch.setattr(
         "app.api.main.authenticate_mcp_key",
