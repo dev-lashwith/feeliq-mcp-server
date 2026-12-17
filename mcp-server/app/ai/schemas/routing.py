@@ -89,6 +89,7 @@ class AIAnalyticsResponse(BaseModel):
     total_tokens: int = 0
     estimated_cost_usd: float = 0.0
     reported_cost_usd: float = 0.0
+    total_cost_usd: float = 0.0
     avg_latency_ms: float = 0.0
     by_model: list[dict[str, Any]] = Field(default_factory=list)
     recent_failures: list[dict[str, Any]] = Field(default_factory=list)

@@ -179,6 +179,9 @@ def _require_admin(credentials: HTTPAuthorizationCredentials | None = Depends(be
     }
 
 
+require_admin = _require_admin
+
+
 def _valid_email(value: str) -> str:
     email = value.strip().lower()
     if not re.fullmatch(r"[^\s@]+@(?:localhost|(?:[^\s@.]+\.)+[^\s@.]+)", email):
