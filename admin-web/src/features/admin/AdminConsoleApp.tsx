@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  BarChart3,
+  Cpu,
   FileText,
   KeyRound,
   LayoutDashboard,
@@ -60,6 +62,8 @@ import { DocumentsTab } from "./DocumentsTab";
 import { SettingsTab } from "./SettingsTab";
 import { SecurityAndAdminsTab } from "./SecurityAndAdminsTab";
 import { SystemStatusTab } from "./SystemStatusTab";
+import { AiManagementTab } from "./AiManagementTab";
+import { AiAnalyticsTab } from "./AiAnalyticsTab";
 
 export type AdminTabId =
   | "overview"
@@ -67,6 +71,8 @@ export type AdminTabId =
   | "keys"
   | "usage"
   | "documents"
+  | "ai-models"
+  | "ai-analytics"
   | "settings"
   | "security"
   | "status";
@@ -79,6 +85,8 @@ const TAB_TITLES: Record<AdminTabId, string> = {
   keys: "API Keys",
   usage: "Usage & Audit",
   documents: "Documents",
+  "ai-models": "AI Models",
+  "ai-analytics": "AI Analytics",
   settings: "Platform Controls",
   security: "Admins & Security",
   status: "System Status",
@@ -159,6 +167,7 @@ export function AdminConsoleApp() {
   const [securityLoading, setSecurityLoading] = useState(false);
   const [systemStatus, setSystemStatus] = useState<AdminSystemStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
+  const [aiRefreshSignal, setAiRefreshSignal] = useState(0);
 
   // Keep latest pagination and filter state in a ref so callbacks keep stable identities
   // and never re-trigger initial bootstrap or bypass search debouncing.
@@ -497,6 +506,7 @@ export function AdminConsoleApp() {
 
   const handleRefreshAll = async () => {
     try {
+      setAiRefreshSignal((n) => n + 1);
       await loadAll();
       notify("success", "Dashboard refreshed");
     } catch (err) {
@@ -563,6 +573,21 @@ export function AdminConsoleApp() {
           id: "documents",
           label: "Documents",
           icon: <FileText size={16} aria-hidden="true" />,
+        },
+      ],
+    },
+    {
+      label: "AI Core",
+      items: [
+        {
+          id: "ai-models",
+          label: "AI Models",
+          icon: <Cpu size={16} aria-hidden="true" />,
+        },
+        {
+          id: "ai-analytics",
+          label: "AI Analytics",
+          icon: <BarChart3 size={16} aria-hidden="true" />,
         },
       ],
     },
@@ -830,6 +855,14 @@ export function AdminConsoleApp() {
           }}
           onNotify={notify}
         />
+      ) : null}
+
+      {activeTab === "ai-models" ? (
+        <AiManagementTab refreshSignal={aiRefreshSignal} onNotify={notify} />
+      ) : null}
+
+      {activeTab === "ai-analytics" ? (
+        <AiAnalyticsTab refreshSignal={aiRefreshSignal} onNotify={notify} />
       ) : null}
 
       {activeTab === "settings" ? (

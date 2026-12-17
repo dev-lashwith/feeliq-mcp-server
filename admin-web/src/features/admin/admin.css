@@ -333,6 +333,95 @@
   padding: 1px 6px;
 }
 
+.fq-admin-ai-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fq-admin-wizard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.fq-admin-wizard-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-subtle);
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.fq-admin-wizard-step:hover {
+  border-color: var(--color-brand);
+  color: var(--color-ink);
+}
+
+.fq-admin-wizard-step.is-active {
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: #ffffff;
+}
+
+.fq-admin-wizard-step.is-done {
+  background: var(--color-brand-soft);
+  border-color: rgba(0, 74, 173, 0.25);
+  color: var(--color-brand);
+}
+
+.fq-admin-wizard-num {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.fq-admin-wizard-step:not(.is-active) .fq-admin-wizard-num {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.fq-admin-choice-card {
+  text-align: left;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-subtle);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fq-admin-choice-card:hover:not(:disabled) {
+  border-color: var(--color-brand);
+}
+
+.fq-admin-choice-card.is-selected {
+  border-color: var(--color-brand);
+  background: var(--color-brand-soft);
+  box-shadow: 0 0 0 2px rgba(0, 74, 173, 0.12);
+}
+
+.fq-admin-choice-card:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 @media (max-width: 1120px) {
   .fq-admin-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
