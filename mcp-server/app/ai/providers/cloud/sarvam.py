@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -44,6 +45,18 @@ _DOCUMENTED_SARVAM_MODELS: tuple[tuple[str, str, dict[str, bool], int | None], .
 
 _COMPLETED_JOB_STATES = {"completed", "succeeded", "done", "partially_completed"}
 _FAILED_JOB_STATES = {"failed", "error", "cancelled", "canceled"}
+
+
+def _is_same_origin(target_url: str, base_url: str) -> bool:
+    """Return True only when target_url is an absolute URL sharing exact scheme and netloc with base_url."""
+    target = urlsplit(target_url.strip())
+    base = urlsplit(base_url.strip())
+    if not target.scheme or not target.netloc:
+        return False
+    return (
+        target.scheme.lower() == base.scheme.lower()
+        and target.netloc.lower() == base.netloc.lower()
+    )
 
 
 class SarvamProvider(OpenAICompatibleProvider):
@@ -330,11 +343,13 @@ class SarvamProvider(OpenAICompatibleProvider):
             else:
                 download_url = status_data.get("download_url") or status_data.get("output_url")
                 if isinstance(download_url, str) and download_url.strip():
+                    dl_target = download_url.strip()
+                    dl_headers = self._headers() if _is_same_origin(dl_target, doc_base) else {}
                     dl_resp = self._request_or_raise(
                         client,
                         "GET",
-                        download_url.strip(),
-                        headers=self._headers(),
+                        dl_target,
+                        headers=dl_headers,
                     )
                 else:
                     dl_url = f"{doc_base}/document-intelligence/jobs/{job_id}/download"

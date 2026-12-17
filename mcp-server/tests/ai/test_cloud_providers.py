@@ -722,3 +722,88 @@ def test_openai_custom_cloud_and_build_provider_factory(monkeypatch):
     )
     with pytest.raises(ValueError):
         build_provider(bad_rec)
+
+
+def test_sarvam_presigned_upload_and_download_url_origin_header_isolation():
+    from app.ai.providers.cloud.sarvam import SarvamProvider
+
+    recorded: list[tuple[str, str, dict[str, str]]] = []
+
+    def off_origin_handler(request: httpx.Request) -> httpx.Response:
+        recorded.append((request.method, str(request.url), dict(request.headers)))
+        if request.url.host == "api.sarvam.ai" and request.url.path == "/v1/document-intelligence/jobs":
+            return httpx.Response(
+                200,
+                json={
+                    "job_id": "job-presigned-1",
+                    "upload_url": "https://storage.s3.amazonaws.com/uploads/job-presigned-1.pdf?X-Amz-Signature=sig",
+                },
+            )
+        if request.url.host == "storage.s3.amazonaws.com" and request.method == "PUT":
+            return httpx.Response(200)
+        if request.url.host == "api.sarvam.ai" and request.url.path == "/v1/document-intelligence/jobs/job-presigned-1":
+            return httpx.Response(
+                200,
+                json={
+                    "job_id": "job-presigned-1",
+                    "job_state": "Completed",
+                    "download_url": "https://storage.s3.amazonaws.com/outputs/job-presigned-1.json?X-Amz-Signature=sig2",
+                },
+            )
+        if request.url.host == "storage.s3.amazonaws.com" and request.method == "GET":
+            return httpx.Response(200, json={"markdown": "# Off-origin presigned OK"})
+        return httpx.Response(404)
+
+    provider = SarvamProvider(
+        api_key="sarvam-secret-key",
+        settings={"poll_interval_seconds": 0.0},
+        transport=httpx.MockTransport(off_origin_handler),
+    )
+    res = provider.parse_document(b"%PDF-1.4", mime_type="application/pdf", filename="presigned.pdf")
+    assert res["markdown"] == "# Off-origin presigned OK"
+
+    put_req = [item for item in recorded if item[0] == "PUT"][0]
+    assert "authorization" not in put_req[2]
+    assert "api-subscription-key" not in put_req[2]
+
+    off_origin_get = [
+        item for item in recorded if item[0] == "GET" and "storage.s3.amazonaws.com" in item[1]
+    ][0]
+    assert "authorization" not in off_origin_get[2]
+    assert "api-subscription-key" not in off_origin_get[2]
+
+    # Same-origin download_url must continue to receive Sarvam auth headers
+    same_origin_recorded: list[tuple[str, str, dict[str, str]]] = []
+
+    def same_origin_handler(request: httpx.Request) -> httpx.Response:
+        same_origin_recorded.append((request.method, str(request.url), dict(request.headers)))
+        if request.url.path == "/v1/document-intelligence/jobs" and request.method == "POST":
+            return httpx.Response(200, json={"job_id": "job-same-1"})
+        if request.url.path == "/v1/document-intelligence/jobs/job-same-1/files":
+            return httpx.Response(200, json={"ok": True})
+        if request.url.path == "/v1/document-intelligence/jobs/job-same-1":
+            return httpx.Response(
+                200,
+                json={
+                    "job_id": "job-same-1",
+                    "job_state": "Completed",
+                    "download_url": "https://api.sarvam.ai/v1/document-intelligence/jobs/job-same-1/artifact",
+                },
+            )
+        if request.url.path == "/v1/document-intelligence/jobs/job-same-1/artifact":
+            return httpx.Response(200, json={"markdown": "# Same-origin OK"})
+        return httpx.Response(404)
+
+    same_provider = SarvamProvider(
+        api_key="sarvam-secret-key",
+        settings={"poll_interval_seconds": 0.0},
+        transport=httpx.MockTransport(same_origin_handler),
+    )
+    same_res = same_provider.parse_document(b"%PDF-1.4")
+    assert same_res["markdown"] == "# Same-origin OK"
+
+    same_origin_get = [
+        item for item in same_origin_recorded if item[0] == "GET" and item[1].endswith("/artifact")
+    ][0]
+    assert same_origin_get[2]["authorization"] == "Bearer sarvam-secret-key"
+    assert same_origin_get[2]["api-subscription-key"] == "sarvam-secret-key"
