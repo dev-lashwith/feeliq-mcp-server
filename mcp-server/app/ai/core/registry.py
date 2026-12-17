@@ -762,6 +762,8 @@ def rollback_to_version(version_number: int, actor: str) -> int:
 def seed_legacy_providers_from_env() -> bool:
     """Seed `ai.providers` once from legacy `.env` settings when the table is empty."""
     with database_module.database() as conn:
+        # Serialize concurrent multi-process startup seeding (e.g. mcp-api + admin-api)
+        conn.execute("SELECT pg_advisory_xact_lock(7421902)")
         count_row = conn.execute("SELECT COUNT(*) AS cnt FROM ai.providers").fetchone()
         if count_row is not None and int(count_row["cnt"]) > 0:
             return False

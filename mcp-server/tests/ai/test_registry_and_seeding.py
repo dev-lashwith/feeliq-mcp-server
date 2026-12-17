@@ -399,3 +399,66 @@ def test_openai_compatible_provider_from_record_embeddings_and_reset_parsing(mon
     assert exc_info.value.failure_kind == "rate_limit"
     assert exc_info.value.retry_after_seconds == pytest.approx(65.5)
 
+
+def test_parse_duration_seconds_handles_milliseconds_and_compound_units():
+    from app.ai.providers.openai_compat import OpenAICompatibleMixin
+
+    assert OpenAICompatibleMixin.parse_duration_seconds("500ms") == pytest.approx(0.5)
+    assert OpenAICompatibleMixin.parse_duration_seconds("1m500ms") == pytest.approx(60.5)
+    assert OpenAICompatibleMixin.parse_duration_seconds("49.162s") == pytest.approx(49.162)
+    assert OpenAICompatibleMixin.parse_duration_seconds("1h2m3s") == pytest.approx(3723.0)
+    assert OpenAICompatibleMixin.parse_duration_seconds("12.5") == pytest.approx(12.5)
+    assert OpenAICompatibleMixin.parse_duration_seconds("") is None
+
+
+def test_seed_legacy_providers_acquires_advisory_xact_lock(monkeypatch):
+    from contextlib import contextmanager
+    from app.ai.core.registry import seed_legacy_providers_from_env
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-lock-master-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", True)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", False)
+    monkeypatch.setattr(config_module, "USE_OLLAMA_MODEL", True)
+    monkeypatch.setattr(config_module, "USE_GROQ_MODEL", False)
+    monkeypatch.setattr(config_module, "USE_OPENROUTER_MODEL", False)
+    monkeypatch.setattr(config_module, "GROQ_API_KEY", "")
+    monkeypatch.setattr(config_module, "OPENROUTER_API_KEY", "")
+
+    executed_sql: list[str] = []
+    real_database = database_module.database
+
+    class _SpyConn:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def execute(self, sql: str, params: Any = None) -> Any:
+            executed_sql.append(" ".join(str(sql).split()))
+            return self._inner.execute(sql, params)
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+    @contextmanager
+    def _spy_database():
+        with real_database() as inner:
+            yield _SpyConn(inner)
+
+    monkeypatch.setattr(database_module, "database", _spy_database)
+
+    assert seed_legacy_providers_from_env() is True
+    assert seed_legacy_providers_from_env() is False
+
+    lock_indices = [
+        idx for idx, stmt in enumerate(executed_sql) if "pg_advisory_xact_lock" in stmt
+    ]
+    count_indices = [
+        idx for idx, stmt in enumerate(executed_sql) if "COUNT(*)" in stmt and "ai.providers" in stmt
+    ]
+    assert len(lock_indices) == 2
+    assert len(count_indices) == 2
+    assert lock_indices[0] < count_indices[0]
+    assert lock_indices[1] < count_indices[1]
+

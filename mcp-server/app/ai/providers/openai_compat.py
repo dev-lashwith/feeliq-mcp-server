@@ -179,7 +179,7 @@ class OpenAICompatibleMixin:
             pass
         total = 0.0
         matched = False
-        for val, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(h|m|ms|s)", text):
+        for val, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(ms|h|m|s)", text):
             matched = True
             num = float(val)
             if unit == "h":
