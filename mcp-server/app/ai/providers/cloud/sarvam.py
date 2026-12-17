@@ -376,6 +376,8 @@ class SarvamProvider(OpenAICompatibleProvider):
                     parsed = dl_resp.json()
                     if isinstance(parsed, dict):
                         result_payload = parsed
+                    elif isinstance(parsed, list):
+                        result_payload = {"pages": parsed}
                 except ValueError:
                     result_payload = {"markdown": dl_resp.text}
 
@@ -393,9 +395,10 @@ class SarvamProvider(OpenAICompatibleProvider):
 
             if not markdown and pages:
                 markdown = "\n\n".join(
-                    str(p.get("markdown") or p.get("text") or "")
-                    for p in pages
+                    str(p.get("markdown") or p.get("content") or p.get("text") or "")
                     if isinstance(p, dict)
+                    else str(p or "")
+                    for p in pages
                 ).strip()
 
             return {

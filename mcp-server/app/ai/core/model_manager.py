@@ -195,19 +195,22 @@ def probe_provider(
             [],
         )
 
-    try:
-        models = adapter.list_models()
-    except ProviderError as exc:
-        return (
-            ConnectionTestResult(
-                ok=False,
-                status="error",
-                message=sanitize_secret_text(str(exc), max_len=300),
-                latency_ms=conn_result.latency_ms,
-                discovered_models=0,
-            ),
-            [],
-        )
+    if conn_result.models is not None:
+        models = list(conn_result.models)
+    else:
+        try:
+            models = adapter.list_models()
+        except ProviderError as exc:
+            return (
+                ConnectionTestResult(
+                    ok=False,
+                    status="error",
+                    message=sanitize_secret_text(str(exc), max_len=300),
+                    latency_ms=conn_result.latency_ms,
+                    discovered_models=0,
+                ),
+                [],
+            )
 
     if check_zdr and models:
         _apply_zdr_checks(

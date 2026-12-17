@@ -1164,3 +1164,240 @@ def test_model_override_targets_only_owning_provider_and_respects_allow_paid_fal
         (openai_id, "gpt-4o", False)
     ]
 
+    # Disabled owning provider must NOT cause model_override to leak to unrelated active providers
+    with database_module.database() as conn:
+        conn.execute("UPDATE ai.providers SET is_active = FALSE WHERE id = %s::uuid", (openai_id,))
+        bump_config_version(conn, actor="test", summary="disable openai owner")
+    get_ai_registry().invalidate()
+    disabled_owner = router.plan_candidates(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Summarize",
+            model_override="gpt-4o",
+        ),
+        allow_paid_fallback=True,
+    )
+    assert disabled_owner == []
+
+
+def test_openrouter_manual_mode_and_free_paid_flags_and_global_routing_lock(monkeypatch):
+    from app.ai.core.router import AIRouter
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-openrouter-manual-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", True)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        ollama_id = _insert_provider(
+            conn,
+            name="Ollama Local",
+            provider_type="ollama",
+            category="local",
+            base_url="http://localhost:11434",
+            selected_model="llama3.2:latest",
+            priority=10,
+        )
+        _insert_model(
+            conn,
+            provider_id=ollama_id,
+            model_id="llama3.2:latest",
+            capabilities={"text": True, "json_output": True},
+        )
+        or_id = _insert_provider(
+            conn,
+            name="OpenRouter Manual",
+            provider_type="openrouter",
+            category="cloud",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="sk-or-v1-manualtest",
+            selected_model="anthropic/claude-3.5-sonnet",
+            settings_json={
+                "selection_mode": "manual",
+                "free_first": True,
+                "paid_fallback": True,
+                "zdr_required": True,
+                "data_collection": "deny",
+            },
+            priority=20,
+        )
+        _insert_model(
+            conn,
+            provider_id=or_id,
+            model_id="anthropic/claude-3.5-sonnet",
+            capabilities={"text": True, "json_output": True},
+            pricing={"prompt_per_1m": 3.0, "completion_per_1m": 15.0, "is_free": False},
+            zdr_eligible=True,
+        )
+        # Global local_only with soft profile preferred_category='cloud' must enforce local_only
+        conn.execute("UPDATE ai.settings SET default_routing_mode = 'local_only' WHERE id = 1")
+        conn.execute(
+            "UPDATE ai.routing_profiles SET preferred_category = 'cloud', allow_paid_fallback = TRUE WHERE task_type = 'text'"
+        )
+        bump_config_version(conn, actor="test", summary="local_only vs soft cloud profile")
+
+    get_ai_registry().invalidate()
+    router = AIRouter()
+    local_locked = router.plan_candidates(StandardizedRequest(task_type="text", prompt="Hello"))
+    assert [c.provider.category for c in local_locked] == ["local"]
+
+    # Switch global to cloud_only with soft profile preferred_category='local' -> cloud_only wins
+    with database_module.database() as conn:
+        conn.execute("UPDATE ai.settings SET default_routing_mode = 'cloud_only' WHERE id = 1")
+        conn.execute(
+            "UPDATE ai.routing_profiles SET preferred_category = 'local', allow_paid_fallback = TRUE WHERE task_type = 'text'"
+        )
+        bump_config_version(conn, actor="test", summary="cloud_only vs soft local profile")
+    get_ai_registry().invalidate()
+
+    manual_paid = router.plan_candidates(StandardizedRequest(task_type="text", prompt="Hello"))
+    assert [(c.provider.id, c.model_id, c.is_free_tier) for c in manual_paid] == [
+        (or_id, "anthropic/claude-3.5-sonnet", False)
+    ]
+
+    # Manual paid selected_model must be blocked when allow_paid_fallback=False
+    assert (
+        router.plan_candidates(
+            StandardizedRequest(task_type="text", prompt="Hello"),
+            allow_paid_fallback=False,
+        )
+        == []
+    )
+
+    # Auto mode respects free_first=False and paid_fallback=False
+    with database_module.database() as conn:
+        conn.execute(
+            """UPDATE ai.providers
+               SET selected_model = '',
+                   settings_json = %s::jsonb
+               WHERE id = %s::uuid""",
+            (
+                json.dumps(
+                    {
+                        "selection_mode": "auto",
+                        "free_first": False,
+                        "paid_fallback": False,
+                        "zdr_required": True,
+                        "data_collection": "deny",
+                    }
+                ),
+                or_id,
+            ),
+        )
+        bump_config_version(conn, actor="test", summary="openrouter auto flags disabled")
+    get_ai_registry().invalidate()
+
+    assert (
+        router.plan_candidates(
+            StandardizedRequest(task_type="text", prompt="Hello"),
+            allow_paid_fallback=True,
+        )
+        == []
+    )
+
+
+def test_probe_provider_reuses_models_and_failure_fallback_used_uses_max_idx(monkeypatch):
+    from app.ai.core import model_manager
+    from app.ai.core.registry import AISettingsRecord, RegistrySnapshot, RoutingProfileRecord
+    from app.ai.core.routing_policy import RouteCandidate
+    from app.ai.services.fallback_manager import FallbackManager
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-probe-reuse-key")
+    models_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal models_calls
+        if request.url.path.endswith("/models"):
+            models_calls += 1
+            return httpx.Response(200, json={"data": [{"id": "gpt-4o-mini"}]})
+        return httpx.Response(404)
+
+    conn_res, models = model_manager.probe_provider(
+        "openai",
+        category="cloud",
+        base_url="https://api.openai.com/v1",
+        api_key="sk-proj-test",
+        transport=httpx.MockTransport(handler),
+    )
+    assert conn_res.ok is True
+    assert len(models) == 1
+    assert models_calls == 1
+
+    # Failure path: candidate 0 fails with budget_exceeded after 1 retry/attempt, candidate 1 never tried -> fallback_used=False
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        p1_id = _insert_provider(
+            conn,
+            name="Paid 1",
+            provider_type="openai",
+            category="cloud",
+            base_url="https://api.openai.com/v1",
+            api_key="sk-proj-p1",
+            selected_model="gpt-4o",
+            zdr_attested=True,
+            no_training_attested=True,
+        )
+        p2_id = _insert_provider(
+            conn,
+            name="Paid 2",
+            provider_type="openai",
+            category="cloud",
+            base_url="https://api.openai.com/v1",
+            api_key="sk-proj-p2",
+            selected_model="gpt-4o-mini",
+            zdr_attested=True,
+            no_training_attested=True,
+        )
+        get_ai_registry().invalidate()
+        snap = get_ai_registry().get_snapshot()
+
+    cands = [
+        RouteCandidate(
+            provider=snap.providers_by_id[p1_id],
+            model=None,
+            model_id="gpt-4o",
+            is_free_tier=False,
+            is_openrouter_auto_paid=False,
+            max_retries=1,
+            score=100.0,
+        ),
+        RouteCandidate(
+            provider=snap.providers_by_id[p2_id],
+            model=None,
+            model_id="gpt-4o-mini",
+            is_free_tier=False,
+            is_openrouter_auto_paid=False,
+            max_retries=0,
+            score=90.0,
+        ),
+    ]
+    req_id = str(uuid.uuid4())
+    with pytest.raises(ProviderError):
+        FallbackManager().execute_candidates(
+            cands,
+            StandardizedRequest(task_type="text", prompt="Hi"),
+            RegistrySnapshot(
+                config_version=snap.config_version,
+                settings=AISettingsRecord(daily_budget_usd=0.0, require_zdr_for_cloud=True, deny_training_providers=True),
+                providers=snap.providers,
+                providers_by_id=snap.providers_by_id,
+                models=snap.models,
+                models_by_provider=snap.models_by_provider,
+                routing_profiles={"text": RoutingProfileRecord(task_type="text", allow_paid_fallback=True, max_retries=1)},
+                guardrails=snap.guardrails,
+                loaded_at=0.0,
+            ),
+            request_id=req_id,
+            transport_factory=lambda _rec: httpx.MockTransport(
+                lambda _req: httpx.Response(402, json={"error": {"message": "Insufficient credits"}})
+            ),
+            sleep_fn=lambda _s: None,
+        )
+    with database_module.database() as conn:
+        usage = conn.execute(
+            "SELECT fallback_used FROM ai.usage_logs WHERE request_id = %s::uuid",
+            (req_id,),
+        ).fetchone()
+    assert usage is not None
+    assert usage["fallback_used"] is False
+

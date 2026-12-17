@@ -97,14 +97,16 @@ class InputGuard:
         if not enforce_limits:
             return
 
-        max_prompt_chars = int(cfg.get("max_prompt_chars") or _DEFAULT_MAX_PROMPT_CHARS)
-        if max_prompt_chars > 0 and (len(prompt_text) + len(system_text)) > max_prompt_chars:
+        raw_max_prompt = cfg.get("max_prompt_chars")
+        max_prompt_chars = int(raw_max_prompt) if raw_max_prompt is not None else _DEFAULT_MAX_PROMPT_CHARS
+        if max_prompt_chars >= 0 and (len(prompt_text) + len(system_text)) > max_prompt_chars:
             raise ProviderError(
                 f"Prompt length exceeds maximum allowed limit ({max_prompt_chars} characters).",
                 failure_kind="invalid_response",
             )
 
-        max_images = int(cfg.get("max_images") or _DEFAULT_MAX_IMAGES)
+        raw_max_images = cfg.get("max_images")
+        max_images = int(raw_max_images) if raw_max_images is not None else _DEFAULT_MAX_IMAGES
         image_count = max(len(request.images), len(request.image_arrays or []))
         if max_images >= 0 and image_count > max_images:
             raise ProviderError(
@@ -112,9 +114,10 @@ class InputGuard:
                 failure_kind="invalid_response",
             )
 
-        max_image_bytes = int(cfg.get("max_image_bytes") or _DEFAULT_MAX_IMAGE_BYTES)
+        raw_max_image_bytes = cfg.get("max_image_bytes")
+        max_image_bytes = int(raw_max_image_bytes) if raw_max_image_bytes is not None else _DEFAULT_MAX_IMAGE_BYTES
         total_image_bytes = sum(len(item) for item in request.images)
-        if max_image_bytes > 0 and total_image_bytes > max_image_bytes:
+        if max_image_bytes >= 0 and total_image_bytes > max_image_bytes:
             raise ProviderError(
                 f"Image payload size exceeds maximum allowed limit ({max_image_bytes} bytes).",
                 failure_kind="invalid_response",

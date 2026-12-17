@@ -34,7 +34,7 @@ from ..guardrails.model_guard import ModelGuard
 from ..guardrails.privacy_guard import PrivacyGuard
 from ..providers.base import ProviderError, StandardizedRequest
 from ..providers.factory import build_provider
-from .fallback_manager import _resolve_pii_mode
+from .fallback_manager import _NON_RETRYABLE_FAILURE_KINDS, _resolve_pii_mode
 from .model_selection import get_ai_execution_service
 from .usage_tracker import record_failure, record_usage
 
@@ -453,7 +453,7 @@ def _execute_sarvam_composite_pipeline(
             has_masked_image = bool(sanitized_stage1_req.images and sanitized_stage1_req.images[0])
             if pii_redacted_count > 0 and source_document_bytes and not has_masked_image:
                 raise ProviderError(
-                    "Cannot forward unredacted source document bytes after PII redaction.",
+                    "Sensitive PII detected in OCR text without visual bounding boxes; refusing unmasked cloud image transmission",
                     failure_kind="privacy_rejected",
                     provider_type=candidate.provider.provider_type,
                 )
@@ -461,18 +461,39 @@ def _execute_sarvam_composite_pipeline(
             mime_type = "image/png"
             filename = "page.png"
 
-        adapter = _build_provider_for_record(
-            candidate.provider,
-            decrypted_key=candidate.provider.decrypt_api_key(),
-        )
-        parsed_doc = adapter.parse_document(parse_bytes, mime_type=mime_type, filename=filename)
-        markdown = str(parsed_doc.get("markdown") or "").strip()
-        if not markdown:
-            raise ProviderError(
-                "Sarvam document parse returned empty markdown.",
-                failure_kind="invalid_response",
-                provider_type=candidate.provider.provider_type,
-            )
+        max_retries = max(0, int(candidate.max_retries))
+        parsed_doc: dict[str, Any] = {}
+        markdown = ""
+        for retry_idx in range(max_retries + 1):
+            try:
+                adapter = _build_provider_for_record(
+                    candidate.provider,
+                    decrypted_key=candidate.provider.decrypt_api_key(),
+                )
+                parsed_doc = adapter.parse_document(parse_bytes, mime_type=mime_type, filename=filename)
+                markdown = str(parsed_doc.get("markdown") or "").strip()
+                if not markdown:
+                    raise ProviderError(
+                        "Sarvam document parse returned empty markdown.",
+                        failure_kind="invalid_response",
+                        provider_type=candidate.provider.provider_type,
+                    )
+                break
+            except ProviderError as call_err:
+                if call_err.failure_kind in _NON_RETRYABLE_FAILURE_KINDS or retry_idx >= max_retries:
+                    raise
+                record_failure(
+                    candidate.provider.id,
+                    candidate.model_id,
+                    "document",
+                    call_err.failure_kind,
+                    str(call_err),
+                )
+                if call_err.retry_after_seconds is not None and call_err.retry_after_seconds > 0:
+                    delay = min(float(call_err.retry_after_seconds), 30.0)
+                else:
+                    delay = min(16.0, 0.5 * (2**retry_idx))
+                time.sleep(delay)
     except ProviderError as err:
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         record_failure(
@@ -599,19 +620,47 @@ def _extract_page_entities_sync(
         ocr_layout=ocr_layout,
     )
     candidates = get_ai_router().plan_candidates(probe_req, snapshot=snapshot)
-    if candidates and _is_sarvam_document_parse_candidate(candidates[0], snapshot):
-        return _execute_sarvam_composite_pipeline(
-            image,
-            ocr_layout,
-            candidates[0],
-            snapshot,
-            shared_request_id=shared_request_id,
-            document_id=document_id,
-            user_id=user_id,
-            source_document_bytes=source_document_bytes,
-        )
+    budget_halt = False
+    last_sarvam_error: ProviderError | None = None
+    fallback_used = False
+    idx = 0
+    while idx < len(candidates):
+        cand = candidates[idx]
+        if budget_halt and not cand.is_free_tier:
+            idx += 1
+            continue
+        if not _is_sarvam_document_parse_candidate(cand, snapshot):
+            break
+        try:
+            return _execute_sarvam_composite_pipeline(
+                image,
+                ocr_layout,
+                cand,
+                snapshot,
+                shared_request_id=shared_request_id,
+                document_id=document_id,
+                user_id=user_id,
+                source_document_bytes=source_document_bytes,
+            )
+        except ProviderError as err:
+            if err.failure_kind == "privacy_rejected":
+                raise
+            last_sarvam_error = err
+            fallback_used = True
+            if err.failure_kind == "budget_exceeded" and not cand.is_free_tier:
+                budget_halt = True
+            idx += 1
 
-    is_cloud = bool(candidates) and candidates[0].provider.category == "cloud"
+    remaining_candidates = [
+        cand
+        for cand in candidates[idx:]
+        if not (budget_halt and not cand.is_free_tier)
+    ]
+    if last_sarvam_error is not None and not remaining_candidates:
+        raise last_sarvam_error
+
+    active_candidates = remaining_candidates if fallback_used else candidates
+    is_cloud = bool(active_candidates) and active_candidates[0].provider.category == "cloud"
     page_img, encoded_bytes = _encode_page_image(image, is_cloud=is_cloud)
     evidence = _build_page_evidence(ocr_layout)
     prompt = (
@@ -645,12 +694,15 @@ def _extract_page_entities_sync(
         max_tokens=1536 if is_cloud else 4096,
         temperature=0.0,
     )
-    response = get_ai_execution_service().execute(
-        request,
-        document_id=document_id,
-        user_id=user_id,
-        request_id=shared_request_id,
-    )
+    execute_kwargs: dict[str, Any] = {
+        "document_id": document_id,
+        "user_id": user_id,
+        "request_id": shared_request_id,
+    }
+    if fallback_used:
+        execute_kwargs["candidates"] = active_candidates
+        execute_kwargs["prior_fallback"] = True
+    response = get_ai_execution_service().execute(request, **execute_kwargs)
     try:
         parsed = _parse_faculty_response(response.text)
     except OllamaError as err:

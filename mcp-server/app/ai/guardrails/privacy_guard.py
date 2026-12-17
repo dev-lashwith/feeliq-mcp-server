@@ -64,9 +64,6 @@ def _redact_text(text: str) -> tuple[str, int]:
     updated, n_email = _EMAIL_PATTERN.subn("[REDACTED_EMAIL]", text)
     total += n_email
 
-    updated, n_phone = _redact_phones(updated)
-    total += n_phone
-
     updated, n_ssn = _SSN_PATTERN.subn("[REDACTED_ID]", updated)
     total += n_ssn
 
@@ -84,6 +81,9 @@ def _redact_text(text: str) -> tuple[str, int]:
 
     updated, n_lbl = _LABELED_ID_PATTERN.subn(r"\1[REDACTED_ID]", updated)
     total += n_lbl
+
+    updated, n_phone = _redact_phones(updated)
+    total += n_phone
 
     return updated, total
 
@@ -504,7 +504,12 @@ def _draw_opaque_masks(
 ) -> tuple[np.ndarray, bool]:
     masked = image.copy()
     height, width = masked.shape[:2]
-    fill_color: Any = 0 if masked.ndim == 2 else (0, 0, 0)
+    if masked.ndim == 2:
+        fill_color: Any = 0
+    elif masked.shape[2] == 4:
+        fill_color = (0, 0, 0, 255)
+    else:
+        fill_color = (0, 0, 0)
     did_mask = False
 
     for entry, resolved_page in entries:
@@ -637,6 +642,13 @@ class PrivacyGuard:
             [arr.copy() for arr in request.image_arrays] if request.image_arrays is not None else None
         )
         new_images = list(request.images)
+        has_visual_payload = bool(
+            new_images
+            or new_image_arrays
+            or (request.extra or {}).get("file_bytes")
+            or (request.extra or {}).get("document_bytes")
+        )
+        any_masked = False
 
         if pii_boxes:
             if new_image_arrays is not None:
@@ -646,7 +658,6 @@ class PrivacyGuard:
                     len(new_image_arrays),
                 )
                 masked_arrays: list[Any] = []
-                any_masked = False
                 for idx, arr in enumerate(new_image_arrays):
                     if isinstance(arr, np.ndarray):
                         masked, did_mask = _draw_opaque_masks(
@@ -687,8 +698,16 @@ class PrivacyGuard:
                         page_index=idx,
                         total_pages=len(new_images),
                     )
+                    any_masked = any_masked or did_mask
                     masked_bytes.append(_encode_png(masked) if did_mask else raw_bytes)
                 new_images = masked_bytes
+
+        if ocr_count_box[0] > 0 and has_visual_payload and (not pii_boxes or not any_masked):
+            raise ProviderError(
+                "Sensitive PII detected in OCR text without visual bounding boxes; refusing unmasked cloud image transmission",
+                failure_kind="privacy_rejected",
+                provider_type=provider.provider_type,
+            )
 
         sanitized = replace(
             request,

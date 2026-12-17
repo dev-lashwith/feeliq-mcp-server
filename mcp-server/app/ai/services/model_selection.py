@@ -7,6 +7,7 @@ import httpx
 
 from ..core.registry import AIRegistry, ProviderRecord, get_ai_registry
 from ..core.router import AIRouter
+from ..core.routing_policy import RouteCandidate
 from ..providers.base import StandardizedRequest, StandardizedResponse
 from .fallback_manager import FallbackManager
 
@@ -35,16 +36,22 @@ class AIExecutionService:
         expected_ids: set[int] | None = None,
         request_id: str | None = None,
         transport_factory: Callable[[ProviderRecord], httpx.BaseTransport | None] | None = None,
+        candidates: list[RouteCandidate] | None = None,
+        prior_fallback: bool = False,
     ) -> StandardizedResponse:
         """Route `request` to eligible providers/models and execute with fallback & guardrails."""
         snapshot = self._registry.get_snapshot()
-        candidates = self._router.plan_candidates(
-            request,
-            category_lock=category_lock,
-            snapshot=snapshot,
+        planned = (
+            candidates
+            if candidates is not None
+            else self._router.plan_candidates(
+                request,
+                category_lock=category_lock,
+                snapshot=snapshot,
+            )
         )
         return self._fallback_manager.execute_candidates(
-            candidates,
+            planned,
             request,
             snapshot,
             category_lock=category_lock,
@@ -53,6 +60,7 @@ class AIExecutionService:
             expected_ids=expected_ids,
             request_id=request_id,
             transport_factory=transport_factory,
+            prior_fallback=prior_fallback,
         )
 
 

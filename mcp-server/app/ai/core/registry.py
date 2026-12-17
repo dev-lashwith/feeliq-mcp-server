@@ -596,7 +596,7 @@ def rollback_to_version(version_number: int, actor: str) -> int:
                         str(item["provider_type"]),
                         str(item["category"]),
                         str(item.get("base_url") or ""),
-                        str(item.get("key_hint") or ""),
+                        "",
                         str(item.get("selected_model") or ""),
                         json.dumps(item.get("extra_headers_json") or {}),
                         json.dumps(item.get("settings_json") or {}),
@@ -798,7 +798,7 @@ def seed_legacy_providers_from_env() -> bool:
                         }
                     ),
                     bool(core_config.LOCAL_MODELS),
-                    bool(core_config.USE_OLLAMA_MODEL),
+                    bool(core_config.LOCAL_MODELS and core_config.USE_OLLAMA_MODEL),
                 ),
             )
             seeded_any = True

@@ -471,3 +471,57 @@ def test_custom_local_provider_with_bearer_token_and_custom_headers(monkeypatch)
     )
     assert no_auth.list_models()[0].model_id == "qwen2.5-7b"
     assert "authorization" not in no_auth_headers[0]
+
+
+def test_local_providers_pin_category_ollama_strips_both_and_reasoning_word_boundary():
+    from app.ai.providers.local.custom import CustomLocalProvider
+    from app.ai.providers.local.lmstudio import LMStudioProvider
+    from app.ai.providers.local.ollama import OllamaProvider
+    from app.ai.providers.local.vllm import VLLMProvider
+    from app.ai.providers.openai_compat import infer_model_capabilities
+
+    # Local providers must pin category="local" even if cloud is passed
+    for cls in (OllamaProvider, LMStudioProvider, VLLMProvider, CustomLocalProvider):
+        inst = cls(category="cloud", base_url="http://localhost:11434")
+        assert inst.category == "local"
+
+    # Word-boundary matching for o1/o3 reasoning hints
+    assert infer_model_capabilities("openai/o1-preview")["reasoning"] is True
+    assert infer_model_capabilities("o3-mini")["reasoning"] is True
+    assert infer_model_capabilities("audio1-transcribe")["reasoning"] is False
+    assert infer_model_capabilities("proto3-vision")["reasoning"] is False
+
+    # Ollama strips both format and think across repeated 400/422 responses
+    seen_payloads: list[dict[str, Any]] = []
+
+    def ollama_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/chat":
+            body = json.loads(request.content.decode("utf-8"))
+            seen_payloads.append(body)
+            if len(seen_payloads) == 1:
+                return httpx.Response(400, json={"error": "unknown field: format"})
+            if len(seen_payloads) == 2:
+                return httpx.Response(400, json={"error": "unknown field: think"})
+            return httpx.Response(
+                200,
+                json={"model": "llama3", "message": {"content": "ok"}, "prompt_eval_count": 5, "eval_count": 2},
+            )
+        return httpx.Response(404)
+
+    ollama = OllamaProvider(
+        base_url="http://localhost:11434",
+        selected_model="llama3",
+        transport=httpx.MockTransport(ollama_handler),
+    )
+    resp = ollama.infer(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Hi",
+            response_format={"type": "json_object"},
+        )
+    )
+    assert resp.text == "ok"
+    assert len(seen_payloads) == 3
+    assert "format" in seen_payloads[0] and "think" in seen_payloads[0]
+    assert "format" not in seen_payloads[1] and "think" in seen_payloads[1]
+    assert "format" not in seen_payloads[2] and "think" not in seen_payloads[2]

@@ -1088,3 +1088,233 @@ def test_health_endpoints_and_mcp_tool_delegate_to_ai_backend_status(monkeypatch
     assert asyncio.run(mcp_health()) == {"mcp_server": "ready", **sample}
     assert asyncio.run(check_backend_status()) == sample
 
+
+def test_sarvam_stage1_fallback_retries_and_privacy_rejection(monkeypatch):
+    from app.ai.services import document_ai
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-sarvam-fallback-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", True)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        sarvam_pid = _insert_provider(
+            conn,
+            name="Sarvam AI",
+            provider_type="sarvam",
+            category="cloud",
+            base_url="https://api.sarvam.ai/v1",
+            api_key="sarvam_fb_key",
+            selected_model="sarvam-document-intelligence",
+            settings_json={"poll_interval_seconds": 0.0, "is_free_tier": True, "max_retries": 1},
+            zdr_attested=True,
+            no_training_attested=True,
+            priority=10,
+        )
+        sarvam_mid = _insert_model(
+            conn,
+            provider_id=sarvam_pid,
+            model_id="sarvam-document-intelligence",
+            capabilities={"text": False, "vision": True, "pdf": True, "ocr": True, "json_output": False},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+        )
+        ollama_pid = _insert_provider(
+            conn,
+            name="Ollama Vision Fallback",
+            provider_type="ollama",
+            category="local",
+            base_url="http://localhost:11434",
+            selected_model="minicpm-v4.6:latest",
+            settings_json={"max_retries": 0},
+            priority=20,
+        )
+        _insert_model(
+            conn,
+            provider_id=ollama_pid,
+            model_id="minicpm-v4.6:latest",
+            capabilities={"text": True, "vision": True, "json_output": True},
+        )
+        conn.execute(
+            """UPDATE ai.routing_profiles
+               SET preferred_provider_id = %s::uuid,
+                   preferred_model_id = %s::uuid,
+                   allow_paid_fallback = TRUE,
+                   max_retries = 1
+               WHERE task_type = 'document'""",
+            (sarvam_pid, sarvam_mid),
+        )
+        conn.execute("UPDATE ai.settings SET default_routing_mode = 'cloud_only', config_version = config_version + 1 WHERE id = 1")
+    get_ai_registry().invalidate()
+
+    sarvam_job_attempts = 0
+    sarvam_status = 503
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal sarvam_job_attempts
+        url = str(request.url)
+        if "api.sarvam.ai" in url:
+            sarvam_job_attempts += 1
+            return httpx.Response(sarvam_status, json={"error": {"message": "Sarvam error"}})
+        return httpx.Response(
+            200,
+            json={
+                "model": "minicpm-v4.6:latest",
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "faculty": [{"name": "Dr. Fallback", "abbreviation": "DF", "confidence": 0.9, "evidence": "DF"}],
+                            "subjects": [],
+                            "relationships": [],
+                            "page_details": [],
+                        }
+                    )
+                },
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    service = document_ai.get_ai_execution_service()
+    orig_execute = service.execute
+    monkeypatch.setattr(
+        service,
+        "execute",
+        lambda req, **kw: orig_execute(req, **{**kw, "transport_factory": lambda _rec: transport}),
+    )
+    monkeypatch.setattr(
+        document_ai,
+        "_build_provider_for_record",
+        lambda rec, **kw: document_ai.build_provider(rec, **{**kw, "transport": transport}),
+    )
+    monkeypatch.setattr(document_ai.time, "sleep", lambda _s: None)
+
+    page_img = np.full((120, 180, 3), 255, dtype=np.uint8)
+    # 1. Unboxed OCR PII must fail with privacy_rejected and NEVER fall back or call Sarvam
+    with pytest.raises(ProviderError) as priv_err:
+        asyncio.run(
+            document_ai.extract_page_entities(
+                page_img,
+                {"source": "ocr", "text": "Student email: leak@example.edu", "words": []},
+                source_document_bytes=b"%PDF-1.4\n",
+            )
+        )
+    assert priv_err.value.failure_kind == "privacy_rejected"
+    assert sarvam_job_attempts == 0
+
+    # 2. Non-policy Stage 1 error (503 unavailable) retries Sarvam per max_retries=1 (2 calls) then falls back to Ollama
+    with database_module.database() as conn:
+        conn.execute("UPDATE ai.settings SET default_routing_mode = 'cloud_first', config_version = config_version + 1 WHERE id = 1")
+    get_ai_registry().invalidate()
+
+    res = asyncio.run(
+        document_ai.extract_page_entities(
+            page_img,
+            {"source": "ocr", "words": [], "layout": {"width": 180, "height": 120}},
+        )
+    )
+    assert res["faculty"][0]["name"] == "Dr. Fallback"
+    assert sarvam_job_attempts == 2
+
+    with database_module.database() as conn:
+        logs = conn.execute(
+            """SELECT request_id::text AS request_id, provider_type, success, fallback_used
+               FROM ai.usage_logs
+               ORDER BY id DESC
+               LIMIT 2"""
+        ).fetchall()
+    assert len(logs) == 2
+    assert logs[0]["request_id"] == logs[1]["request_id"]
+    assert logs[0]["provider_type"] == "ollama" and logs[0]["success"] is True and logs[0]["fallback_used"] is True
+    assert logs[1]["provider_type"] == "sarvam" and logs[1]["success"] is False
+
+    # 3. Paid Sarvam budget_exceeded falls back to free Ollama when free candidates follow (respecting budget_halt)
+    sarvam_job_attempts = 0
+    with database_module.database() as conn:
+        conn.execute(
+            "UPDATE ai.providers SET settings_json = %s::jsonb WHERE id = %s::uuid",
+            (json.dumps({"poll_interval_seconds": 0.0, "is_free_tier": False, "max_retries": 0}), sarvam_pid),
+        )
+        conn.execute(
+            "UPDATE ai.models SET pricing_json = %s::jsonb WHERE id = %s::uuid",
+            (json.dumps({"is_free": False, "estimated_request_cost_usd": 0.05}), sarvam_mid),
+        )
+        conn.execute("UPDATE ai.settings SET daily_budget_usd = 0.0, config_version = config_version + 1 WHERE id = 1")
+    get_ai_registry().invalidate()
+    router = document_ai.get_ai_router()
+    orig_plan = router.plan_candidates
+    monkeypatch.setattr(
+        router,
+        "plan_candidates",
+        lambda req, **kw: sorted(orig_plan(req, **kw), key=lambda c: 0 if c.provider.id == sarvam_pid else 1),
+    )
+    res_budget = asyncio.run(
+        document_ai.extract_page_entities(
+            page_img,
+            {"source": "ocr", "words": [], "layout": {"width": 180, "height": 120}},
+        )
+    )
+    assert res_budget["faculty"][0]["name"] == "Dr. Fallback"
+    assert sarvam_job_attempts == 0
+
+
+def test_extract_table_from_crop_passes_crop_scoped_ocr_layout_for_privacy(monkeypatch):
+    from app.documents import processing
+    from app.vision.grid import GridCell, TableGrid
+
+    crop_img = np.full((100, 200, 3), 255, dtype=np.uint8)
+    fake_grid = TableGrid(
+        image=crop_img,
+        row_count=1,
+        column_count=1,
+        row_heights=[100],
+        column_widths=[200],
+        cells=[GridCell(row=0, column=0, rowspan=1, colspan=1, x=0, y=0, width=200, height=100)],
+    )
+    monkeypatch.setattr(processing, "analyze_table_grid", lambda _img: fake_grid)
+
+    captured_ocr_layouts: list[dict[str, Any] | None] = []
+
+    async def fake_extract_cell_texts(_img, _cells, prefilled_texts=None, **kwargs):
+        captured_ocr_layouts.append(kwargs.get("ocr_layout"))
+        return json.dumps({"texts": [{"id": 0, "text": "CS101"}], "visible_ids": [0]})
+
+    monkeypatch.setattr(processing, "extract_cell_texts", fake_extract_cell_texts)
+
+    full_page_ocr = {
+        "source": "tesseract",
+        "text": "Header alice@example.edu Body CS101",
+        "words": [
+            {"text": "alice@example.edu", "bbox": [10, 10, 120, 30]},
+            {"text": "CS101", "bbox": [120, 220, 180, 250]},
+        ],
+        "layout": {"width": 500, "height": 500},
+    }
+    # Crop box [100, 200, 300, 300] excludes alice@example.edu and translates CS101 to [20, 20, 80, 50]
+    table, _warnings, _conf = asyncio.run(
+        processing.extract_table_from_crop(
+            crop_img,
+            ocr_layout=full_page_ocr,
+            crop_box={"x": 100, "y": 200, "width": 200, "height": 100},
+        )
+    )
+    assert table["cells"][0]["text"] == "CS101"
+    assert len(captured_ocr_layouts) == 1
+    scoped = captured_ocr_layouts[0]
+    assert scoped is not None
+    assert scoped["text"] == "CS101"
+    assert scoped["words"] == [{"text": "CS101", "bbox": [20.0, 20.0, 80.0, 50.0]}]
+    assert scoped["layout"] == {"width": 200, "height": 100}
+
+    # Crop box covering PII includes only that PII for PrivacyGuard awareness
+    asyncio.run(
+        processing.extract_table_from_crop(
+            crop_img,
+            ocr_layout=full_page_ocr,
+            crop_box={"x": 0, "y": 0, "width": 200, "height": 100},
+        )
+    )
+    scoped_pii = captured_ocr_layouts[1]
+    assert scoped_pii is not None
+    assert scoped_pii["text"] == "alice@example.edu"
+    assert scoped_pii["words"] == [{"text": "alice@example.edu", "bbox": [10.0, 10.0, 120.0, 30.0]}]
+

@@ -57,7 +57,16 @@ def _load_or_create_local_master_key() -> bytes:
                 return raw.encode("utf-8")
 
         generated = secrets.token_urlsafe(32)
-        key_path.write_text(generated, encoding="utf-8")
+        try:
+            fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            raw = key_path.read_text(encoding="utf-8").strip()
+            if raw:
+                return raw.encode("utf-8")
+            key_path.write_text(generated, encoding="utf-8")
+        else:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(generated)
         try:
             os.chmod(key_path, 0o600)
         except OSError:
@@ -125,7 +134,7 @@ _SECRET_SCRUB_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"((?:proxy-authorization|authorization|x-api-key|x-goog-api-key|api-subscription-key|x-auth-token|api[_-]?key|token|secret|password)\s*[:=]\s*)(?:(?:Bearer|Basic|Token)\s+)?([^\s,;'\"]+)",
+            r"([\"']?(?:proxy-authorization|authorization|x-api-key|x-goog-api-key|api-subscription-key|x-auth-token|api[_-]?key|token|secret|password)[\"']?\s*[:=]\s*[\"']?)(?:(?:Bearer|Basic|Token)\s+)?([^\s,;'\"}]+)",
             re.IGNORECASE,
         ),
         r"\1[REDACTED_KEY]",

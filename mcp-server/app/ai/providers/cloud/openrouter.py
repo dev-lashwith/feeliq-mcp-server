@@ -110,6 +110,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     ) -> ProviderError:
         detail = cls.extract_error_message(response)
         lowered = detail.lower()
+        if response.status_code in {401, 403}:
+            return super().map_http_error(response, provider_type=provider_type, model=model)
         if response.status_code == 402:
             model_note = f" (model={model})" if model else ""
             return ProviderError(
@@ -385,26 +387,30 @@ class OpenRouterProvider(OpenAICompatibleProvider):
 
         # Fallback when an upstream model rejects `response_format` or `reasoning`
         # (skipping fallback if this is a privacy/ZDR rejection).
-        if response.status_code in {400, 422}:
+        for _ in range(2):
+            if response.status_code not in {400, 422}:
+                break
             err_lower = response.text.lower()
-            if not any(token in err_lower for token in _PRIVACY_ERROR_TOKENS):
-                retried_payload: dict[str, Any] | None = None
-                if "reasoning" in payload and "reasoning" in err_lower:
-                    retried_payload = {k: v for k, v in payload.items() if k != "reasoning"}
-                elif "response_format" in payload and (
-                    "response_format" in err_lower
-                    or "json_schema" in err_lower
-                    or "structured" in err_lower
-                ):
-                    retried_payload = {k: v for k, v in payload.items() if k != "response_format"}
-                if retried_payload is not None:
-                    payload = retried_payload
-                    response = self._post_json(
-                        "/chat/completions",
-                        payload,
-                        timeout_seconds=request.timeout_seconds,
-                        model=model,
-                    )
+            if any(token in err_lower for token in _PRIVACY_ERROR_TOKENS):
+                break
+            drop_keys: set[str] = set()
+            if "reasoning" in payload and "reasoning" in err_lower:
+                drop_keys.add("reasoning")
+            if "response_format" in payload and (
+                "response_format" in err_lower
+                or "json_schema" in err_lower
+                or "structured" in err_lower
+            ):
+                drop_keys.add("response_format")
+            if not drop_keys:
+                break
+            payload = {k: v for k, v in payload.items() if k not in drop_keys}
+            response = self._post_json(
+                "/chat/completions",
+                payload,
+                timeout_seconds=request.timeout_seconds,
+                model=model,
+            )
 
         if response.status_code >= 400:
             raise self.map_http_error(response, provider_type=self.provider_type, model=model)
@@ -422,14 +428,15 @@ class OpenRouterProvider(OpenAICompatibleProvider):
                 timeout_seconds=request.timeout_seconds,
                 model=model,
             )
-            if retry_resp.status_code < 400:
-                retry_result = self._parse_json_response(retry_resp)
-                retry_choice, retry_text, retry_finish = self._extract_choice_text(retry_result)
-                if retry_text:
-                    result = retry_result
-                    choice = retry_choice
-                    text = retry_text
-                    finish_reason = retry_finish
+            if retry_resp.status_code >= 400:
+                raise self.map_http_error(retry_resp, provider_type=self.provider_type, model=model)
+            retry_result = self._parse_json_response(retry_resp)
+            retry_choice, retry_text, retry_finish = self._extract_choice_text(retry_result)
+            if retry_text:
+                result = retry_result
+                choice = retry_choice
+                text = retry_text
+                finish_reason = retry_finish
 
         if not text:
             hint = f" (finish_reason={finish_reason})" if finish_reason else ""

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -335,6 +335,7 @@ export function AiManagementTab({
   // Per-task routing profile models cache (by providerId) & saving state
   const [providerModelsCache, setProviderModelsCache] = useState<Record<string, AIModelSummary[]>>({});
   const [savingTaskType, setSavingTaskType] = useState<AITaskType | null>(null);
+  const catalogueReqCounterRef = useRef(0);
 
   // Guardrail editor modal
   const [editingGuardrail, setEditingGuardrail] = useState<{
@@ -434,6 +435,7 @@ export function AiManagementTab({
       providerId: string,
       opts?: { q?: string; capability?: string; zdr_only?: boolean }
     ) => {
+      const reqId = ++catalogueReqCounterRef.current;
       setCatalogueLoading(true);
       try {
         const list = await listAiProviderModels(providerId, {
@@ -441,15 +443,19 @@ export function AiManagementTab({
           capability: opts?.capability ?? catalogueCapFilter,
           zdr_only: opts?.zdr_only ?? catalogueZdrOnly,
         });
+        if (reqId !== catalogueReqCounterRef.current) return;
         setCatalogueModels(list);
       } catch (err) {
+        if (reqId !== catalogueReqCounterRef.current) return;
         onNotify(
           "error",
           "Failed to load model catalogue",
           err instanceof Error ? err.message : undefined
         );
       } finally {
-        setCatalogueLoading(false);
+        if (reqId === catalogueReqCounterRef.current) {
+          setCatalogueLoading(false);
+        }
       }
     },
     [catalogueSearch, catalogueCapFilter, catalogueZdrOnly, onNotify]
@@ -464,9 +470,15 @@ export function AiManagementTab({
   };
 
   // Wizard helpers
-  const openCreateWizard = () => {
+  const openCreateWizard = (initialCategory: AIProviderCategory = "local") => {
     setEditingProvider(null);
-    setWizard(buildInitialWizardState(null));
+    const initial = buildInitialWizardState(null);
+    if (initialCategory === "cloud") {
+      initial.category = "cloud";
+      initial.providerType = "openrouter";
+      initial.baseUrl = PROVIDER_DEFAULT_URLS.openrouter;
+    }
+    setWizard(initial);
     setWizardStep(0);
     setWizardError("");
     setProbeResult(null);
@@ -652,8 +664,15 @@ export function AiManagementTab({
     const parsedPriority = parseOptionalNumber(wizard.priority);
     const settingsJson =
       wizard.providerType === "openrouter"
-        ? buildOpenRouterSettingsJson(wizard)
+        ? {
+            ...(editingProvider?.settings_json ?? {}),
+            ...buildOpenRouterSettingsJson(wizard),
+          }
         : editingProvider?.settings_json || {};
+    const effectiveSelectedModel =
+      wizard.providerType === "openrouter" && wizard.openrouterSelectionMode === "auto"
+        ? ""
+        : wizard.selectedModel.trim();
 
     setWizardSaving(true);
     try {
@@ -663,7 +682,7 @@ export function AiManagementTab({
           base_url: wizard.baseUrl.trim(),
           api_key: wizard.apiKey.trim() || undefined,
           clear_api_key: wizard.clearApiKey,
-          selected_model: wizard.selectedModel.trim(),
+          selected_model: effectiveSelectedModel,
           extra_headers_json: headersCheck.headers,
           settings_json: settingsJson,
           zdr_attested: wizard.zdrAttested,
@@ -681,7 +700,7 @@ export function AiManagementTab({
           category: wizard.category,
           base_url: wizard.baseUrl.trim(),
           api_key: wizard.apiKey.trim() || undefined,
-          selected_model: wizard.selectedModel.trim(),
+          selected_model: effectiveSelectedModel,
           extra_headers_json: headersCheck.headers,
           settings_json: settingsJson,
           zdr_attested: wizard.zdrAttested,
@@ -922,6 +941,7 @@ export function AiManagementTab({
     try {
       const res = await rollbackAiConfigVersion(rollbackTarget.version_number);
       setRollbackTarget(null);
+      setProviderModelsCache({});
       await loadAllAiState();
       onNotify(
         "success",
@@ -1470,7 +1490,7 @@ export function AiManagementTab({
           <Button
             variant="primary"
             size="md"
-            onClick={openCreateWizard}
+            onClick={() => openCreateWizard("local")}
             leftIcon={<Plus size={15} aria-hidden="true" />}
           >
             Add Provider
@@ -1544,7 +1564,7 @@ export function AiManagementTab({
         {masterStatus && !masterStatus.encryption_configured ? (
           <div className="fq-admin-alert fq-admin-alert-warn" style={{ marginTop: 12 }}>
             Dedicated secret encryption key (<code>AI_ENCRYPTION_KEY</code> /{" "}
-            <code>API_KEY_PEPPER</code>) is not explicitly configured (
+            <code>MCP_KEY_PEPPER</code>) is not explicitly configured (
             <code>{masterStatus.encryption_key_source}</code>). Set a stable key in production
             before saving cloud API keys.
           </div>
@@ -1616,7 +1636,7 @@ export function AiManagementTab({
               emptyTitle="No local providers configured"
               emptyDescription="Add Ollama, LM Studio, vLLM, or a custom local OpenAI-compatible runtime."
               emptyAction={
-                <Button variant="primary" size="sm" onClick={openCreateWizard}>
+                <Button variant="primary" size="sm" onClick={() => openCreateWizard("local")}>
                   Add Local Provider
                 </Button>
               }
@@ -1641,7 +1661,7 @@ export function AiManagementTab({
               emptyTitle="No cloud providers configured"
               emptyDescription="Add OpenRouter, Gemini, Sarvam, OpenAI, Groq, or a custom cloud endpoint."
               emptyAction={
-                <Button variant="primary" size="sm" onClick={openCreateWizard}>
+                <Button variant="primary" size="sm" onClick={() => openCreateWizard("cloud")}>
                   Add Cloud Provider
                 </Button>
               }
@@ -2634,12 +2654,14 @@ export function AiManagementTab({
                   <Select
                     label="Model Selection Mode"
                     value={wizard.openrouterSelectionMode}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextMode = e.target.value as "auto" | "manual";
                       setWizard((prev) => ({
                         ...prev,
-                        openrouterSelectionMode: e.target.value as "auto" | "manual",
-                      }))
-                    }
+                        openrouterSelectionMode: nextMode,
+                        selectedModel: nextMode === "auto" ? "" : prev.selectedModel,
+                      }));
+                    }}
                     options={[
                       {
                         value: "auto",
@@ -2977,7 +2999,9 @@ export function AiManagementTab({
                 <span className="fq-admin-posture-label">Model / Routing</span>
                 <span className="fq-admin-posture-value fq-mono" style={{ fontSize: 12.5 }}>
                   {wizard.providerType === "openrouter"
-                    ? `${wizard.openrouterSelectionMode.toUpperCase()} (${wizard.selectedModel || "openrouter/free"})`
+                    ? wizard.openrouterSelectionMode === "auto"
+                      ? "AUTO (openrouter/free)"
+                      : `MANUAL (${wizard.selectedModel || "openrouter/free"})`
                     : wizard.selectedModel || "Auto from catalogue"}
                 </span>
               </div>

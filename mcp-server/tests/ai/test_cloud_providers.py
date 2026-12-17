@@ -807,3 +807,147 @@ def test_sarvam_presigned_upload_and_download_url_origin_header_isolation():
     ][0]
     assert same_origin_get[2]["authorization"] == "Bearer sarvam-secret-key"
     assert same_origin_get[2]["api-subscription-key"] == "sarvam-secret-key"
+
+
+def test_openrouter_length_retry_maps_http_error_and_auth_precedes_zdr(monkeypatch):
+    from app.ai.providers.cloud.openrouter import OpenRouterProvider
+
+    # 1. 401/403 containing ZDR keywords must map to auth_error, not privacy_rejected
+    resp_401 = httpx.Response(
+        401,
+        json={"error": {"message": "Invalid API key while checking zdr data_collection"}},
+    )
+    mapped_401 = OpenRouterProvider.map_http_error(resp_401, provider_type="openrouter", model="m1")
+    assert mapped_401.failure_kind == "auth_error"
+
+    # 2. finish_reason="length" boosted retry returning >= 400 raises map_http_error instead of invalid_response
+    call_idx = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal call_idx
+        call_idx += 1
+        if call_idx == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "model": "qwen/qwen3-free",
+                    "choices": [{"finish_reason": "length", "message": {"content": ""}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 10},
+                },
+            )
+        return httpx.Response(429, headers={"retry-after": "5"}, json={"error": {"message": "Rate limit"}})
+
+    provider = OpenRouterProvider(
+        api_key="sk-or-v1-test",
+        selected_model="openrouter/free",
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(ProviderError) as err_info:
+        provider.infer(StandardizedRequest(task_type="text", prompt="Hello", max_tokens=64))
+    assert err_info.value.failure_kind == "rate_limit"
+    assert call_idx == 2
+
+
+def test_gemini_pagination_sarvam_list_download_and_groq_400_pace(monkeypatch):
+    from app.ai.providers.cloud import groq as groq_module
+    from app.ai.providers.cloud.gemini import GeminiProvider
+    from app.ai.providers.cloud.sarvam import SarvamProvider
+
+    # 1. Gemini /models follows nextPageToken
+    gemini_pages: list[str | None] = []
+
+    def gemini_handler(request: httpx.Request) -> httpx.Response:
+        tok = request.url.params.get("pageToken")
+        gemini_pages.append(tok)
+        if tok is None:
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "models/gemini-2.5-flash",
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                    ],
+                    "nextPageToken": "page-2",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "models/gemini-2.5-pro",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                ]
+            },
+        )
+
+    gem = GeminiProvider(api_key="AIzaTest", transport=httpx.MockTransport(gemini_handler))
+    gem_models = gem.list_models()
+    assert gemini_pages == [None, "page-2"]
+    assert [m.model_id for m in gem_models] == ["gemini-2.5-flash", "gemini-2.5-pro"]
+
+    # 2. Sarvam download handles top-level list JSON payload
+    def sarvam_list_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/jobs") and request.method == "POST":
+            return httpx.Response(200, json={"job_id": "job-list-1"})
+        if request.url.path.endswith("/files"):
+            return httpx.Response(200, json={"ok": True})
+        if request.url.path.endswith("/job-list-1"):
+            return httpx.Response(200, json={"job_state": "Completed"})
+        if request.url.path.endswith("/download"):
+            return httpx.Response(200, json=[{"markdown": "# Page 1"}, {"markdown": "# Page 2"}])
+        return httpx.Response(404)
+
+    sarvam = SarvamProvider(
+        api_key="sarvam-key",
+        settings={"poll_interval_seconds": 0.0},
+        transport=httpx.MockTransport(sarvam_list_handler),
+    )
+    sarvam_out = sarvam.parse_document(b"%PDF-1.4")
+    assert sarvam_out["markdown"] == "# Page 1\n\n# Page 2"
+
+    # 3. Groq 400/422 retry stays under _groq_call_lock and updates proactive pace
+    monkeypatch.setattr(groq_module.time, "sleep", lambda _s: None)
+    with groq_module._groq_rate_lock:
+        groq_module._groq_pace_until = 0.0
+
+    groq_calls = 0
+
+    def groq_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal groq_calls
+        groq_calls += 1
+        if groq_calls == 1:
+            return httpx.Response(400, json={"error": {"message": "response_format unsupported"}})
+        return httpx.Response(
+            200,
+            headers={
+                "x-ratelimit-limit-tokens": "6000",
+                "x-ratelimit-remaining-tokens": "10",
+                "x-ratelimit-reset-tokens": "4.0s",
+            },
+            json={
+                "model": "llama-3.3-70b-versatile",
+                "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+            },
+        )
+
+    groq_prov = groq_module.GroqProvider(
+        api_key="gsk-test",
+        selected_model="llama-3.3-70b-versatile",
+        transport=httpx.MockTransport(groq_handler),
+    )
+    groq_resp = groq_prov.infer(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Hi",
+            response_format={"type": "json_object"},
+            max_tokens=200,
+        )
+    )
+    assert groq_resp.text == "ok"
+    assert groq_calls == 2
+    assert groq_module._groq_pace_until > 0.0

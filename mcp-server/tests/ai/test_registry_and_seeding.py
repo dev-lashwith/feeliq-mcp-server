@@ -462,3 +462,55 @@ def test_seed_legacy_providers_acquires_advisory_xact_lock(monkeypatch):
     assert lock_indices[0] < count_indices[0]
     assert lock_indices[1] < count_indices[1]
 
+
+def test_ollama_seed_is_default_gated_and_rollback_clears_key_hint(monkeypatch):
+    from app.ai.core.registry import bump_config_version, rollback_to_version, seed_legacy_providers_from_env
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+
+    # When LOCAL_MODELS=False and USE_OLLAMA_MODEL=True, Ollama seed must not be is_default=True
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-seed-gate-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", False)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+    monkeypatch.setattr(config_module, "USE_OLLAMA_MODEL", True)
+    monkeypatch.setattr(config_module, "USE_GROQ_MODEL", False)
+    monkeypatch.setattr(config_module, "USE_OPENROUTER_MODEL", False)
+    monkeypatch.setattr(config_module, "GROQ_API_KEY", "")
+    monkeypatch.setattr(config_module, "OPENROUTER_API_KEY", "")
+
+    assert seed_legacy_providers_from_env() is True
+    with database_module.database() as conn:
+        ollama_row = conn.execute(
+            "SELECT is_active, is_default FROM ai.providers WHERE provider_type = 'ollama'"
+        ).fetchone()
+        assert ollama_row is not None
+        assert ollama_row["is_active"] is False
+        assert ollama_row["is_default"] is False
+
+        # Rollback re-inserting deleted provider with encrypted_api_key=NULL must clear key_hint=""
+        row = conn.execute(
+            """INSERT INTO ai.providers (
+                   name, provider_type, category, base_url,
+                   encrypted_api_key, key_hint, selected_model,
+                   created_by, updated_by
+               )
+               VALUES ('Temp OpenAI', 'openai', 'cloud', 'https://api.openai.com/v1', 'enc-val', '...9999', 'gpt-4o', 'test', 'test')
+               RETURNING id"""
+        ).fetchone()
+        assert row is not None
+        pid = str(row["id"])
+        v1 = bump_config_version(conn, actor="test", summary="with temp openai")
+        conn.execute("DELETE FROM ai.providers WHERE id = %s::uuid", (pid,))
+        bump_config_version(conn, actor="test", summary="deleted temp openai")
+
+    rollback_to_version(v1, actor="test")
+    with database_module.database() as conn:
+        restored = conn.execute(
+            "SELECT encrypted_api_key, key_hint FROM ai.providers WHERE id = %s::uuid",
+            (pid,),
+        ).fetchone()
+        assert restored is not None
+        assert restored["encrypted_api_key"] is None
+        assert restored["key_hint"] == ""
+

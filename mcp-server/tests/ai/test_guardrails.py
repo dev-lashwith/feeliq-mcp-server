@@ -874,3 +874,143 @@ def test_output_guard_strips_fences_think_and_validates_tasks():
         "classification",
     )
     assert ok_struct_bad is False
+
+
+def test_privacy_guard_rejects_unboxed_ocr_pii_on_cloud_image_and_handles_bgra_aadhaar():
+    from app.ai.guardrails import PrivacyGuard
+
+    cloud_prov = _make_provider(
+        provider_type="openrouter",
+        category="cloud",
+        settings_json={"zdr_required": True, "data_collection": "deny"},
+    )
+    img = np.full((60, 120, 3), 255, dtype=np.uint8)
+    ok_enc, png_buf = cv2.imencode(".png", img)
+    assert ok_enc
+
+    # PII in ocr_layout.text with no visual bounding boxes -> must refuse cloud image upload
+    with pytest.raises(ProviderError) as unboxed_err:
+        PrivacyGuard.sanitize_for_provider(
+            StandardizedRequest(
+                task_type="document",
+                prompt="Parse timetable",
+                images=[png_buf.tobytes()],
+                image_arrays=[img],
+                ocr_layout={"source": "ocr", "text": "Contact alice@example.edu", "words": []},
+            ),
+            cloud_prov,
+            "redact_sensitive",
+        )
+    assert unboxed_err.value.failure_kind == "privacy_rejected"
+    assert "without visual bounding boxes" in str(unboxed_err.value)
+
+    # PII in ocr_layout.words entry missing bbox -> also refused
+    with pytest.raises(ProviderError) as missing_box_err:
+        PrivacyGuard.sanitize_for_provider(
+            StandardizedRequest(
+                task_type="document",
+                prompt="Parse timetable",
+                images=[png_buf.tobytes()],
+                ocr_layout={"source": "ocr", "words": [{"text": "alice@example.edu"}]},
+            ),
+            cloud_prov,
+            "redact_sensitive",
+        )
+    assert missing_box_err.value.failure_kind == "privacy_rejected"
+
+    # Text-only request with no images/document bytes still redacts ocr_layout without failing
+    text_only_sanitized, text_count = PrivacyGuard.sanitize_for_provider(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Structure markdown",
+            ocr_layout={"source": "ocr", "text": "Aadhaar 1234 5678 9012"},
+        ),
+        cloud_prov,
+        "redact_sensitive",
+    )
+    assert text_count == 1
+    assert text_only_sanitized.ocr_layout is not None
+    assert text_only_sanitized.ocr_layout["text"] == "Aadhaar [REDACTED_ID]"
+    assert "[REDACTED_PHONE]" not in text_only_sanitized.ocr_layout["text"]
+
+    # 4-channel BGRA image masks opaque alpha (0, 0, 0, 255)
+    bgra = np.full((60, 120, 4), 255, dtype=np.uint8)
+    sanitized_bgra, _ = PrivacyGuard.sanitize_for_provider(
+        StandardizedRequest(
+            task_type="document",
+            prompt="Parse",
+            image_arrays=[bgra],
+            ocr_layout={"words": [{"text": "1234 5678 9012", "bbox": [10, 10, 80, 40]}]},
+        ),
+        cloud_prov,
+        "redact_sensitive",
+    )
+    assert sanitized_bgra.image_arrays is not None
+    assert tuple(sanitized_bgra.image_arrays[0][25, 45]) == (0, 0, 0, 255)
+
+
+def test_input_and_cost_guard_honor_falsy_zero_limits():
+    from app.ai.guardrails import CostGuard, InputGuard
+
+    zero_snap = _make_snapshot(
+        guardrails={
+            "system_limits": GuardrailRecord(
+                policy_key="system_limits",
+                scope="system",
+                config={
+                    "max_prompt_chars": 0,
+                    "max_images": 0,
+                    "max_image_bytes": 0,
+                    "block_prompt_injection": False,
+                },
+                is_enabled=True,
+            ),
+        }
+    )
+    with pytest.raises(ProviderError, match="Prompt length exceeds"):
+        InputGuard.validate(StandardizedRequest(task_type="text", prompt="hi"), zero_snap)
+
+    zero_img_snap = _make_snapshot(
+        guardrails={
+            "system_limits": GuardrailRecord(
+                policy_key="system_limits",
+                scope="system",
+                config={"max_prompt_chars": 100, "max_images": 0, "max_image_bytes": 0},
+                is_enabled=True,
+            ),
+        }
+    )
+    with pytest.raises(ProviderError, match="Image count"):
+        InputGuard.validate(
+            StandardizedRequest(task_type="document", prompt="", images=[b"png"]),
+            zero_img_snap,
+        )
+
+    zero_bytes_snap = _make_snapshot(
+        guardrails={
+            "system_limits": GuardrailRecord(
+                policy_key="system_limits",
+                scope="system",
+                config={"max_prompt_chars": 100, "max_images": 2, "max_image_bytes": 0},
+                is_enabled=True,
+            ),
+        }
+    )
+    with pytest.raises(ProviderError, match="Image payload size"):
+        InputGuard.validate(
+            StandardizedRequest(task_type="document", prompt="", images=[b"png"]),
+            zero_bytes_snap,
+        )
+
+    cloud_prov = _make_provider(
+        provider_type="openai",
+        category="cloud",
+        settings_json={"max_paid_cost_per_request_usd": 0.0},
+    )
+    paid_model = _make_model(
+        model_id="gpt-4o",
+        pricing={"estimated_request_cost_usd": 0.01, "is_free": False},
+    )
+    with pytest.raises(ProviderError) as cost_err:
+        CostGuard.assert_within_budget(cloud_prov, paid_model, _make_snapshot(guardrails={}))
+    assert cost_err.value.failure_kind == "budget_exceeded"

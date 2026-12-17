@@ -70,8 +70,6 @@ def _resolve_effective_category_filter(
             return "local_only"
         if profile.preferred_category == "cloud_only":
             return "cloud_only"
-        if profile.preferred_category in {"local", "cloud"}:
-            return "any"
     if snapshot.settings.default_routing_mode == "local_only":
         return "local_only"
     if snapshot.settings.default_routing_mode == "cloud_only":
@@ -218,7 +216,23 @@ def _select_openrouter_models(
                     )
                     seen_model_ids.add(pref_model.model_id)
 
+    settings_json = provider.settings_json or {}
+    selection_mode = str(settings_json.get("selection_mode") or "auto").strip().lower()
+    free_first = settings_json.get("free_first", True) is not False
+    paid_fallback = settings_json.get("paid_fallback", True) is not False
+
     sel_mid = (provider.selected_model or "").strip()
+    if selection_mode == "manual" and sel_mid:
+        if sel_mid not in seen_model_ids:
+            sel_record = by_model_id.get(sel_mid)
+            if sel_record is None or (
+                sel_record.is_enabled and CapabilityManager.model_supports_capabilities(sel_record, hard_caps)
+            ):
+                if _is_free_candidate(provider, sel_record, sel_mid) or allow_paid_fallback:
+                    selected.append((sel_record, sel_mid, False))
+                    seen_model_ids.add(sel_mid)
+        return selected
+
     if sel_mid.endswith(":free") and sel_mid not in seen_model_ids:
         sel_record = by_model_id.get(sel_mid)
         if sel_record is None or (
@@ -227,14 +241,14 @@ def _select_openrouter_models(
             selected.append((sel_record, sel_mid, False))
             seen_model_ids.add(sel_mid)
 
-    free_row = by_model_id.get("openrouter/free")
-    if "openrouter/free" not in seen_model_ids:
+    if free_first and "openrouter/free" not in seen_model_ids:
+        free_row = by_model_id.get("openrouter/free")
         ok_free, usable_free_row = _meta_router_row_eligible(free_row, request, hard_caps)
         if ok_free:
             selected.append((usable_free_row, "openrouter/free", False))
             seen_model_ids.add("openrouter/free")
 
-    if allow_paid_fallback and "openrouter/auto" not in seen_model_ids:
+    if allow_paid_fallback and paid_fallback and "openrouter/auto" not in seen_model_ids:
         auto_row = by_model_id.get("openrouter/auto")
         ok_auto, usable_auto_row = _meta_router_row_eligible(auto_row, request, hard_caps)
         if ok_auto:
@@ -266,15 +280,8 @@ def build_route_candidates(
     candidates_with_sort_meta: list[tuple[tuple[int, int, float, int, str], RouteCandidate]] = []
 
     override_model_id = (request.model_override or "").strip()
-    active_provider_ids = {
-        p.id for p in snapshot.providers if p.is_active and p.status != "disabled"
-    }
     override_owner_ids = (
-        {
-            m.provider_id
-            for m in snapshot.models
-            if m.model_id == override_model_id and m.provider_id in active_provider_ids
-        }
+        {m.provider_id for m in snapshot.models if m.model_id == override_model_id}
         if override_model_id
         else set()
     )

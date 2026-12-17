@@ -36,7 +36,7 @@ class CustomLocalProvider(OpenAICompatibleProvider):
             provider_record,
             provider_id=provider_id,
             provider_type=provider_type,
-            category=category or "local",
+            category="local",
             base_url=base_url,
             api_key=resolved_key,
             selected_model=selected_model,
@@ -46,3 +46,4 @@ class CustomLocalProvider(OpenAICompatibleProvider):
             max_tokens_field=max_tokens_field,
             transport=transport,
         )
+        self.category = "local"

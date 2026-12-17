@@ -70,6 +70,7 @@ class FallbackManager:
         actor: str = "system",
         transport_factory: Callable[[ProviderRecord], httpx.BaseTransport | None] | None = None,
         sleep_fn: Callable[[float], None] | None = None,
+        prior_fallback: bool = False,
     ) -> StandardizedResponse:
         """Execute `candidates` until one passes all guardrails & inference, or raise `ProviderError`."""
         InputGuard.validate(request, snapshot)
@@ -113,6 +114,7 @@ class FallbackManager:
         sleeper = sleep_fn if sleep_fn is not None else time.sleep
 
         total_attempts = 0
+        max_candidate_idx = 0
         last_error: ProviderError | None = None
         last_provider: ProviderRecord | None = None
         last_model_id: str = ""
@@ -130,6 +132,7 @@ class FallbackManager:
             ):
                 continue
 
+            max_candidate_idx = max(max_candidate_idx, idx)
             last_provider = candidate.provider
             last_model_id = candidate.model_id
             last_is_free = candidate.is_free_tier
@@ -249,7 +252,7 @@ class FallbackManager:
                         resolved_model=response.resolved_model or candidate.model_id,
                         resolved_upstream_provider=response.resolved_upstream_provider,
                         is_free=resolved_is_free,
-                        fallback_used=(idx > 0),
+                        fallback_used=(prior_fallback or idx > 0),
                         attempts=total_attempts,
                         input_tokens=response.usage.input_tokens,
                         output_tokens=response.usage.output_tokens,
@@ -314,7 +317,7 @@ class FallbackManager:
             requested_model=last_model_id or (request.model_override or ""),
             resolved_model="",
             is_free=last_is_free,
-            fallback_used=(len(candidates) > 1 and total_attempts > 1),
+            fallback_used=(prior_fallback or max_candidate_idx > 0),
             attempts=max(1, total_attempts),
             success=False,
             error_code=final_error.failure_kind,

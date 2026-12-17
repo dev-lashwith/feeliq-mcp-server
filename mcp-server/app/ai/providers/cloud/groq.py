@@ -211,28 +211,39 @@ class GroqProvider(OpenAICompatibleProvider):
                         _groq_pace_until = max(_groq_pace_until, time.monotonic() + wait_seconds)
                     break
                 time.sleep(wait_seconds)
-        finally:
-            if use_call_lock:
-                _groq_call_lock.release()
 
-        assert response is not None
-        if response.status_code in {400, 422}:
-            err_lower = response.text.lower()
-            retried_payload: dict[str, Any] | None = None
-            if "response_format" in payload and (
-                "response_format" in err_lower or "json_schema" in err_lower or "structured" in err_lower
-            ):
-                retried_payload = {k: v for k, v in payload.items() if k != "response_format"}
-            elif "reasoning" in payload and "reasoning" in err_lower:
-                retried_payload = {k: v for k, v in payload.items() if k != "reasoning"}
-            if retried_payload is not None:
-                payload = retried_payload
+            assert response is not None
+            for _ in range(2):
+                if response.status_code not in {400, 422}:
+                    break
+                err_lower = response.text.lower()
+                drop_keys: set[str] = set()
+                if "response_format" in payload and (
+                    "response_format" in err_lower or "json_schema" in err_lower or "structured" in err_lower
+                ):
+                    drop_keys.add("response_format")
+                if "reasoning" in payload and "reasoning" in err_lower:
+                    drop_keys.add("reasoning")
+                if not drop_keys:
+                    break
+                payload = {k: v for k, v in payload.items() if k not in drop_keys}
                 response = self._post_json(
                     "/chat/completions",
                     payload,
                     timeout_seconds=request.timeout_seconds,
                     model=model,
                 )
+                if response.status_code == 200:
+                    self._update_proactive_pace(
+                        response,
+                        estimated_tokens=estimated_tokens,
+                        max_tokens=request.max_tokens,
+                    )
+        finally:
+            if use_call_lock:
+                _groq_call_lock.release()
+
+        assert response is not None
 
         if response.status_code >= 400:
             raise self.map_http_error(response, provider_type=self.provider_type, model=model)

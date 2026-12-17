@@ -111,6 +111,11 @@ class OllamaProvider(OpenAICompatibleProvider):
     category: Literal["local", "cloud"] = "local"
     default_base_url: str = "http://localhost:11434"
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs["category"] = "local"
+        super().__init__(*args, **kwargs)
+        self.category = "local"
+
     def _fetch_tags(self, client: httpx.Client) -> list[dict[str, Any]]:
         if not self.base_url:
             raise ProviderError(
@@ -156,6 +161,7 @@ class OllamaProvider(OpenAICompatibleProvider):
                 f"{self.base_url}/api/show",
                 json={"model": model_id},
                 headers=self._headers(),
+                timeout=min(5.0, self.timeout_seconds),
             )
             if response.status_code >= 400:
                 return {}
@@ -341,21 +347,24 @@ class OllamaProvider(OpenAICompatibleProvider):
         )
 
         # Fallback when an older Ollama server rejects `think` or schema `format`
-        if response.status_code in {400, 422}:
+        for _ in range(2):
+            if response.status_code not in {400, 422}:
+                break
             err_lower = response.text.lower()
-            retried_payload: dict[str, Any] | None = None
+            drop_keys: set[str] = set()
             if "format" in payload and ("format" in err_lower or "schema" in err_lower):
-                retried_payload = {k: v for k, v in payload.items() if k != "format"}
-            elif "think" in payload and "think" in err_lower:
-                retried_payload = {k: v for k, v in payload.items() if k != "think"}
-            if retried_payload is not None:
-                payload = retried_payload
-                response = self._post_json(
-                    "/api/chat",
-                    payload,
-                    timeout_seconds=request.timeout_seconds,
-                    model=model,
-                )
+                drop_keys.add("format")
+            if "think" in payload and "think" in err_lower:
+                drop_keys.add("think")
+            if not drop_keys:
+                break
+            payload = {k: v for k, v in payload.items() if k not in drop_keys}
+            response = self._post_json(
+                "/api/chat",
+                payload,
+                timeout_seconds=request.timeout_seconds,
+                model=model,
+            )
 
         if response.status_code >= 400:
             raise self.map_http_error(response, provider_type=self.provider_type, model=model)

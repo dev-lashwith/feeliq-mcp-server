@@ -7,7 +7,7 @@ import json
 import socket
 import threading
 import time
-from typing import Any, Callable, Literal, TypeVar
+from typing import Any, Callable, Literal, TypeVar, cast
 from urllib.parse import ParseResult, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -253,7 +253,9 @@ def _execute_ai_mutation(
             target_id=target_id,
             details=details,
         )
-        bump_config_version(conn, actor=actor, summary=summary)
+        new_version = bump_config_version(conn, actor=actor, summary=summary)
+        if isinstance(result, AISettingsPayload):
+            result = cast(_T, result.model_copy(update={"config_version": new_version}))
 
     get_ai_registry().invalidate()
     _mirror_admin_audit(
@@ -294,11 +296,12 @@ def _is_blocked_cloud_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) 
         if _is_blocked_cloud_ip(ip_obj.ipv4_mapped):
             return True
     return (
-        ip_obj.is_loopback
+        (not ip_obj.is_global)
+        or ip_obj.is_multicast
+        or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_private
         or ip_obj.is_unspecified
-        or ip_obj.is_multicast
         or ip_obj.is_reserved
     )
 

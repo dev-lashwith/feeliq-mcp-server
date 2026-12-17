@@ -115,6 +115,7 @@ class ConnectionTestResult:
     message: str = ""
     latency_ms: int = 0
     discovered_models: int = 0
+    models: list[ModelDescriptor] | None = None
 
 
 class AIProvider(ABC):

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -57,21 +57,27 @@ export function AiAnalyticsTab({
   const [analytics, setAnalytics] = useState<AIAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const analyticsReqCounterRef = useRef(0);
 
   const loadAnalytics = useCallback(
     async (selectedWindow: AIAnalyticsWindow) => {
+      const reqId = ++analyticsReqCounterRef.current;
       setLoading(true);
       setError("");
       try {
         const data = await getAiAnalytics(selectedWindow);
+        if (reqId !== analyticsReqCounterRef.current) return;
         setAnalytics(data);
       } catch (err) {
+        if (reqId !== analyticsReqCounterRef.current) return;
         const msg =
           err instanceof Error ? err.message : "Failed to load AI analytics.";
         setError(msg);
         onNotify("error", "Failed to load AI analytics", msg);
       } finally {
-        setLoading(false);
+        if (reqId === analyticsReqCounterRef.current) {
+          setLoading(false);
+        }
       }
     },
     [onNotify]

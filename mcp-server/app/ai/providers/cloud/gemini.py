@@ -192,6 +192,7 @@ class GeminiProvider(OpenAICompatibleMixin, AIProvider):
             message=f"Connected to {self.provider_type} ({len(models)} models discovered).",
             latency_ms=elapsed_ms,
             discovered_models=len(models),
+            models=models,
         )
 
     def list_models(self) -> list[ModelDescriptor]:
@@ -201,9 +202,39 @@ class GeminiProvider(OpenAICompatibleMixin, AIProvider):
                 failure_kind="unavailable",
                 provider_type=self.provider_type,
             )
+        raw_models: list[Any] = []
+        seen_tokens: set[str] = set()
+        page_token: str | None = None
         try:
             with self._build_client() as client:
-                response = client.get(f"{self.base_url}/models", headers=self._headers())
+                while True:
+                    params = {"pageToken": page_token} if page_token else None
+                    response = client.get(f"{self.base_url}/models", headers=self._headers(), params=params)
+                    if response.status_code >= 400:
+                        raise self.map_http_error(response, provider_type=self.provider_type)
+                    try:
+                        data = response.json()
+                    except ValueError as exc:
+                        raise ProviderError(
+                            f"{self.provider_type} returned invalid JSON from /models.",
+                            failure_kind="invalid_response",
+                            provider_type=self.provider_type,
+                        ) from exc
+                    page_models = data.get("models") if isinstance(data, dict) else None
+                    if not isinstance(page_models, list):
+                        raise ProviderError(
+                            f"{self.provider_type} /models payload did not contain a models list.",
+                            failure_kind="invalid_response",
+                            provider_type=self.provider_type,
+                        )
+                    raw_models.extend(page_models)
+                    next_token = str(data.get("nextPageToken") or "").strip() if isinstance(data, dict) else ""
+                    if not next_token or next_token in seen_tokens:
+                        break
+                    seen_tokens.add(next_token)
+                    page_token = next_token
+        except ProviderError:
+            raise
         except Exception as exc:
             raise self.map_transport_exception(
                 exc,
@@ -211,26 +242,6 @@ class GeminiProvider(OpenAICompatibleMixin, AIProvider):
                 base_url=self.base_url,
                 timeout_seconds=self.timeout_seconds,
             ) from exc
-
-        if response.status_code >= 400:
-            raise self.map_http_error(response, provider_type=self.provider_type)
-
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise ProviderError(
-                f"{self.provider_type} returned invalid JSON from /models.",
-                failure_kind="invalid_response",
-                provider_type=self.provider_type,
-            ) from exc
-
-        raw_models = data.get("models") if isinstance(data, dict) else None
-        if not isinstance(raw_models, list):
-            raise ProviderError(
-                f"{self.provider_type} /models payload did not contain a models list.",
-                failure_kind="invalid_response",
-                provider_type=self.provider_type,
-            )
 
         descriptors: list[ModelDescriptor] = []
         for item in raw_models:

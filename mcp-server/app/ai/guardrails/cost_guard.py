@@ -29,10 +29,10 @@ def _to_optional_float(value: Any) -> float | None:
 
 
 def _max_per_request_cap(provider: ProviderRecord, snapshot: RegistrySnapshot) -> float | None:
-    cap = _to_optional_float(
-        provider.settings_json.get("max_paid_cost_per_request_usd")
-        or provider.settings_json.get("max_paid_cost_per_request")
-    )
+    raw_prov = provider.settings_json.get("max_paid_cost_per_request_usd")
+    if raw_prov is None:
+        raw_prov = provider.settings_json.get("max_paid_cost_per_request")
+    cap = _to_optional_float(raw_prov)
     for guardrail in snapshot.guardrails.values():
         if not guardrail.is_enabled or guardrail.scope != "ai":
             continue

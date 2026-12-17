@@ -299,3 +299,45 @@ def test_ai_pydantic_schemas_validation():
     assert version.version_number == 1
     analytics = AIAnalyticsResponse(window="24h", total_requests=10)
     assert analytics.total_requests == 10
+
+
+def test_local_master_key_atomic_creation_and_json_secret_scrubbing(tmp_path, monkeypatch):
+    import os
+    from app.ai.services import crypto
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "")
+    monkeypatch.setattr(config_module, "MCP_KEY_PEPPER", "")
+    monkeypatch.setattr(config_module, "STORAGE_ROOT", str(tmp_path))
+
+    # Simulate FileExistsError race during O_EXCL open -> re-reads winner's key cleanly
+    key_file = tmp_path / ".ai_master_key"
+    real_open = os.open
+
+    def racing_open(path, flags, mode=0o777):
+        if str(path).endswith(".ai_master_key") and (flags & os.O_EXCL):
+            key_file.write_text("concurrent-boot-master-key", encoding="utf-8")
+            raise FileExistsError("simulated concurrent boot")
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(os, "open", racing_open)
+    loaded = crypto._load_or_create_local_master_key()
+    assert loaded == b"concurrent-boot-master-key"
+
+    # Fresh atomic creation path
+    key_file.unlink()
+    monkeypatch.setattr(os, "open", real_open)
+    created = crypto._load_or_create_local_master_key()
+    assert len(created) >= 32
+    assert key_file.read_text(encoding="utf-8").encode("utf-8") == created
+
+    # JSON-quoted headers and keys scrubbed without breaking normal prose
+    scrubbed_json = crypto.sanitize_secret_text(
+        '{"x-api-key": "secret123", "api_key": "abc"} x-goog-api-key: "xyz"'
+    )
+    assert "secret123" not in scrubbed_json
+    assert "abc" not in scrubbed_json
+    assert "xyz" not in scrubbed_json
+    assert scrubbed_json.count("[REDACTED_KEY]") == 3
+
+    prose = "The token count exceeded password policy because secret key was missing"
+    assert crypto.sanitize_secret_text(prose) == prose

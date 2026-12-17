@@ -1247,3 +1247,27 @@ def test_cloud_ssrf_and_stored_key_exfiltration_prevention(monkeypatch: pytest.M
     )
     assert ok_patch_new_key.status_code == 200
     assert ok_patch_new_key.json()["key_hint"] == "...7777"
+
+    # CGNAT 100.64.0.0/10 and multicast 224.0.0.1 must be blocked for cloud base_url
+    for blocked_ip in ("http://100.64.0.1/v1", "http://224.0.0.1/v1"):
+        blocked_resp = client.post(
+            "/admin/ai/providers",
+            headers=headers,
+            json={
+                "name": "Blocked Non-Global Cloud",
+                "provider_type": "custom_cloud",
+                "category": "cloud",
+                "base_url": blocked_ip,
+            },
+        )
+        assert blocked_resp.status_code == 422
+
+    # PUT /admin/ai/settings must return the post-bump config_version
+    before_settings = client.get("/admin/ai/settings", headers=headers).json()
+    put_settings = client.put(
+        "/admin/ai/settings",
+        headers=headers,
+        json={"default_timeout_seconds": 95},
+    )
+    assert put_settings.status_code == 200
+    assert put_settings.json()["config_version"] == before_settings["config_version"] + 1
