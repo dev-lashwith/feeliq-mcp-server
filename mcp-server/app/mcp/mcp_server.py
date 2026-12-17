@@ -197,10 +197,10 @@ async def _read_page_image(page_id: str, image_kind: Literal["source", "crop"]) 
 @mcp.tool()
 @track_mcp_tool
 async def check_backend_status() -> dict:
-    """Check whether the MCP API server can reach the configured local Ollama model service."""
-    from ..vision.ollama_client import ollama_status
+    """Check AI backend reachability, active provider configuration, and installed models."""
+    from ..ai.services.document_ai import ai_backend_status
 
-    return await ollama_status()
+    return await ai_backend_status()
 
 
 @mcp.tool()

@@ -17,7 +17,9 @@ from pydantic import BaseModel
 from ..core.config import CORS_ALLOWED_ORIGINS, MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES
 from ..vision.crop import CropDetectionError, decode_upload, detect_timetable_crop
 from ..vision.grid import GridDetectionError, analyze_table_grid
-from ..vision.ollama_client import OllamaError, ollama_status
+from ..ai.core.registry import seed_legacy_providers_from_env
+from ..ai.providers.base import ProviderError
+from ..ai.services.document_ai import ai_backend_status
 from ..vision.validation import TableValidationError, validate_and_complete_table
 from ..documents.document_api import router as document_router
 from ..mcp.mcp_server import mcp, mcp_http_app
@@ -29,6 +31,7 @@ from ..documents.processing import extract_table_from_crop
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     initialize_database()
+    seed_legacy_providers_from_env()
     async with mcp.session_manager.run():
         yield
 
@@ -167,7 +170,7 @@ def _image_from_upload(data: bytes):
     description="Returns Ollama reachability, the configured vision model, and installed model names.",
 )
 async def health() -> dict:
-    return await ollama_status()
+    return await ai_backend_status()
 
 
 @app.post(
@@ -251,7 +254,7 @@ async def extract(
         raise HTTPException(status_code=422, detail=str(error)) from error
     except TableValidationError as error:
         raise HTTPException(status_code=422, detail={"message": error.message, "errors": error.errors}) from error
-    except OllamaError as error:
+    except ProviderError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     return {
         "table": table,

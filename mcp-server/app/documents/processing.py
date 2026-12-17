@@ -5,7 +5,8 @@ from typing import Any
 import numpy as np
 
 from ..vision.grid import analyze_table_grid
-from ..vision.ollama_client import OllamaError, extract_cell_texts
+from ..ai.providers.base import ProviderError
+from ..ai.services.document_ai import extract_cell_texts
 from ..vision.page_analysis import map_pdf_words_to_cells
 from ..vision.validation import apply_cell_texts, validate_and_complete_table
 
@@ -19,7 +20,10 @@ def decode_model_json(content: str) -> Any:
     try:
         return json.loads(candidate)
     except json.JSONDecodeError as error:
-        raise OllamaError(f"The model response was not valid JSON near character {error.pos}.") from error
+        raise ProviderError(
+            f"The model response was not valid JSON near character {error.pos}.",
+            failure_kind="invalid_response",
+        ) from error
 
 
 async def extract_table_from_crop(
@@ -28,6 +32,8 @@ async def extract_table_from_crop(
     *,
     ocr_layout: dict | None = None,
     crop_box: dict | None = None,
+    document_id: str | None = None,
+    user_id: str | None = None,
 ) -> tuple[dict, list[str], float]:
     grid = analyze_table_grid(image)
     prefilled: dict[int, str] = {}
@@ -38,9 +44,20 @@ async def extract_table_from_crop(
         if abs(actual_h - expected_h) <= 4 and abs(actual_w - expected_w) <= 4:
             prefilled = map_pdf_words_to_cells(ocr_layout, crop_box, grid.cells)
     if prefilled:
-        content = await extract_cell_texts(grid.image, grid.cells, prefilled_texts=prefilled)
+        content = await extract_cell_texts(
+            grid.image,
+            grid.cells,
+            prefilled_texts=prefilled,
+            document_id=document_id,
+            user_id=user_id,
+        )
     else:
-        content = await extract_cell_texts(grid.image, grid.cells)
+        content = await extract_cell_texts(
+            grid.image,
+            grid.cells,
+            document_id=document_id,
+            user_id=user_id,
+        )
     raw_texts = decode_model_json(content)
     geometry = {
         "row_count": grid.row_count,

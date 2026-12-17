@@ -25,13 +25,15 @@ from ..documents.document_api import get_page_crop as backend_get_page_crop
 from ..documents.document_api import get_page_image as backend_get_page_image
 from .mcp_openapi import build_openapi_schema, tool_result_payload
 from .mcp_server import mcp, mcp_http_app
-from ..vision.ollama_client import ollama_status
+from ..ai.core.registry import seed_legacy_providers_from_env
+from ..ai.services.document_ai import ai_backend_status
 from ..studio.studio_api import router as studio_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     initialize_database()
+    seed_legacy_providers_from_env()
     async with mcp.session_manager.run():
         yield
 
@@ -83,7 +85,7 @@ async def require_mcp_api_key(request, call_next):
 
 @app.get("/health", summary="Check MCP API readiness")
 async def health() -> dict:
-    return {"mcp_server": "ready", **(await ollama_status())}
+    return {"mcp_server": "ready", **(await ai_backend_status())}
 
 
 @app.get("/mcp/auth-check", summary="Check an MCP API key")

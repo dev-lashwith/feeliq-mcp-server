@@ -212,6 +212,9 @@ def _call_ollama(cell_image: bytes) -> str:
     return content
 
 
+_DEFAULT_CALL_OLLAMA = _call_ollama
+
+
 def _extract_openai_text(content: object) -> str:
     if isinstance(content, str):
         return content
@@ -803,7 +806,13 @@ def _extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
 
 
 async def extract_page_entities(image: np.ndarray, ocr_layout: dict) -> dict:
-    return await asyncio.to_thread(_extract_page_entities, image, ocr_layout)
+    from ..ai.providers.base import ProviderError
+    from ..ai.services.document_ai import extract_page_entities as _ai_extract_page_entities
+
+    try:
+        return await _ai_extract_page_entities(image, ocr_layout)
+    except ProviderError as err:
+        raise OllamaError(str(err)) from err
 
 
 _GROQ_BATCH_SIZE = 6
@@ -1030,7 +1039,13 @@ async def extract_cell_texts(
     cells: list[GridCell],
     prefilled_texts: dict[int, str] | None = None,
 ) -> str:
-    return await asyncio.to_thread(_transcribe_cells, image, cells, prefilled_texts)
+    from ..ai.providers.base import ProviderError
+    from ..ai.services.document_ai import extract_cell_texts as _ai_extract_cell_texts
+
+    try:
+        return await _ai_extract_cell_texts(image, cells, prefilled_texts)
+    except ProviderError as err:
+        raise OllamaError(str(err)) from err
 
 
 async def ollama_status() -> dict:
