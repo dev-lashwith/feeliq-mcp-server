@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+import ipaddress
 import json
+import socket
 import threading
 import time
-from typing import Any, Literal
-from urllib.parse import urlparse
+from typing import Any, Callable, Literal, TypeVar
+from urllib.parse import ParseResult, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -44,8 +46,12 @@ from ..schemas import (
     RoutingProfilePayload,
     TaskTypeLiteral,
 )
-from ..services.crypto import encrypt_secret, encryption_key_source, mask_secret_hint
-from ..services.usage_tracker import _sanitize_summary
+from ..services.crypto import (
+    encrypt_secret,
+    encryption_key_source,
+    mask_secret_hint,
+    sanitize_secret_text,
+)
 
 
 router = APIRouter(prefix="/admin/ai", tags=["Admin AI"])
@@ -74,7 +80,20 @@ _SENSITIVE_AUDIT_KEYS: frozenset[str] = frozenset(
         "secret",
         "token",
         "authorization",
+        "proxy-authorization",
         "x-api-key",
+        "x-goog-api-key",
+        "api-subscription-key",
+        "x-auth-token",
+    }
+)
+_BLOCKED_CLOUD_HOSTNAMES: frozenset[str] = frozenset(
+    {
+        "localhost",
+        "localhost.localdomain",
+        "metadata.google.internal",
+        "metadata.goog",
+        "instance-data",
     }
 )
 _WINDOW_DELTAS: dict[str, timedelta] = {
@@ -86,6 +105,7 @@ _WINDOW_DELTAS: dict[str, timedelta] = {
 ADMIN_AI_RATE_LIMIT_PER_MIN = 240
 _rate_lock = threading.Lock()
 _rate_buckets: dict[str, tuple[int, int]] = {}
+_T = TypeVar("_T")
 
 
 class ProviderCreateRequest(ProviderCreate):
@@ -170,7 +190,7 @@ def _sanitize_audit_value(value: Any) -> Any:
     if isinstance(value, list):
         return [_sanitize_audit_value(item) for item in value]
     if isinstance(value, str):
-        return _sanitize_summary(value, max_len=500)
+        return sanitize_secret_text(value, max_len=500)
     return value
 
 
@@ -214,6 +234,38 @@ def _mirror_admin_audit(
     )
 
 
+def _execute_ai_mutation(
+    admin: dict[str, Any],
+    *,
+    action: str,
+    target_type: str,
+    op: Callable[[Any, str], tuple[str | None, dict[str, Any], str, _T]],
+) -> _T:
+    """Execute a DB mutation with `ai.audit_logs`, `bump_config_version`, cache invalidation, and `telemetry.admin_audit`."""
+    actor = _actor_from_admin(admin)
+    with database_module.database() as conn:
+        target_id, details, summary, result = op(conn, actor)
+        _record_ai_audit(
+            conn,
+            actor=actor,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            details=details,
+        )
+        bump_config_version(conn, actor=actor, summary=summary)
+
+    get_ai_registry().invalidate()
+    _mirror_admin_audit(
+        admin,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        details=details,
+    )
+    return result
+
+
 def _validate_provider_category(provider_type: str, category: str) -> None:
     if provider_type in LOCAL_PROVIDER_TYPES and category != "local":
         raise HTTPException(
@@ -227,7 +279,81 @@ def _validate_provider_category(provider_type: str, category: str) -> None:
         )
 
 
-def _validate_base_url(base_url: str) -> str:
+def _normalize_base_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
+    return cleaned.rstrip("/")
+
+
+def _is_blocked_cloud_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        if _is_blocked_cloud_ip(ip_obj.ipv4_mapped):
+            return True
+    return (
+        ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_private
+        or ip_obj.is_unspecified
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+    )
+
+
+def _assert_safe_cloud_url(parsed: ParseResult) -> None:
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise HTTPException(status_code=422, detail="Cloud provider base_url must include a hostname.")
+    if (
+        hostname in _BLOCKED_CLOUD_HOSTNAMES
+        or hostname.endswith(".local")
+        or hostname.endswith(".internal")
+        or hostname.endswith(".localhost")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Cloud provider base_url cannot target local or internal metadata hostnames.",
+        )
+
+    host_ip = hostname.split("%", 1)[0]
+    try:
+        literal_ip = ipaddress.ip_address(host_ip)
+    except ValueError:
+        literal_ip = None
+
+    if literal_ip is not None:
+        if _is_blocked_cloud_ip(literal_ip):
+            raise HTTPException(
+                status_code=422,
+                detail="Cloud provider base_url cannot target loopback, private, link-local, or unspecified IP addresses.",
+            )
+        return
+
+    port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    try:
+        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        return
+
+    for _family, _socktype, _proto, _canonname, sockaddr in addr_infos:
+        if not sockaddr:
+            continue
+        raw_addr = str(sockaddr[0]).split("%", 1)[0]
+        try:
+            resolved_ip = ipaddress.ip_address(raw_addr)
+        except ValueError:
+            continue
+        if _is_blocked_cloud_ip(resolved_ip):
+            raise HTTPException(
+                status_code=422,
+                detail="Cloud provider base_url resolves to a disallowed private, loopback, or metadata IP address.",
+            )
+
+
+def _validate_base_url(base_url: str, *, category: str) -> str:
     cleaned = (base_url or "").strip().rstrip("/")
     if not cleaned:
         return ""
@@ -237,6 +363,8 @@ def _validate_base_url(base_url: str) -> str:
             status_code=422,
             detail="base_url must be a valid http:// or https:// URL.",
         )
+    if category == "cloud":
+        _assert_safe_cloud_url(parsed)
     return cleaned
 
 
@@ -324,6 +452,12 @@ def _row_to_provider_summary(row: dict[str, Any]) -> ProviderSummary:
     ptype: ProviderType = row["provider_type"]
     cat: ProviderCategory = row["category"]
     status_val: ProviderStatus = row.get("status") or "untested"
+    raw_last_error = row.get("last_error")
+    safe_last_error = (
+        sanitize_secret_text(str(raw_last_error), max_len=500)
+        if raw_last_error
+        else None
+    )
     return ProviderSummary(
         id=str(row["id"]),
         name=str(row["name"]),
@@ -344,7 +478,7 @@ def _row_to_provider_summary(row: dict[str, Any]) -> ProviderSummary:
         is_default=bool(row.get("is_default", False)),
         priority=int(row.get("priority", 100)),
         status=status_val,
-        last_error=row.get("last_error"),
+        last_error=safe_last_error,
         last_tested_at=row.get("last_tested_at"),
         created_by=str(row.get("created_by") or "system"),
         updated_by=str(row.get("updated_by") or "system"),
@@ -523,18 +657,17 @@ async def create_provider(
     payload: ProviderCreateRequest,
     admin: dict[str, Any] = Depends(_require_admin_with_rate_limit),
 ) -> ProviderSummary:
-    actor = _actor_from_admin(admin)
     name = payload.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="Provider name cannot be blank.")
     _validate_provider_category(payload.provider_type, payload.category)
-    cleaned_url = _validate_base_url(payload.base_url)
+    cleaned_url = _validate_base_url(payload.base_url, category=payload.category)
 
     raw_secret = (payload.api_key or "").strip()
     encrypted_key = encrypt_secret(raw_secret) if raw_secret else None
     key_hint = mask_secret_hint(raw_secret) if raw_secret else ""
 
-    with database_module.database() as conn:
+    def _op(conn: Any, actor: str) -> tuple[str | None, dict[str, Any], str, ProviderSummary]:
         settings_row = _ensure_settings_row(conn)
         _validate_openrouter_privacy(
             payload.provider_type,
@@ -618,25 +751,9 @@ async def create_provider(
             "is_active": bool(payload.is_active),
             "is_default": bool(payload.is_default),
         }
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="provider.created",
-            target_type="provider",
-            target_id=new_id,
-            details=audit_details,
-        )
-        bump_config_version(conn, actor=actor, summary=f"Created AI provider {name}")
+        return new_id, audit_details, f"Created AI provider {name}", _row_to_provider_summary(inserted)
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="provider.created",
-        target_type="provider",
-        target_id=new_id,
-        details=audit_details,
-    )
-    return _row_to_provider_summary(inserted)
+    return _execute_ai_mutation(admin, action="provider.created", target_type="provider", op=_op)
 
 
 @router.patch("/providers/{provider_id}", response_model=ProviderSummary, summary="Update an AI provider")
@@ -645,9 +762,7 @@ async def update_provider(
     payload: ProviderUpdate,
     admin: dict[str, Any] = Depends(_require_admin_with_rate_limit),
 ) -> ProviderSummary:
-    actor = _actor_from_admin(admin)
-
-    with database_module.database() as conn:
+    def _op(conn: Any, actor: str) -> tuple[str | None, dict[str, Any], str, ProviderSummary]:
         existing = _assert_provider_exists(conn, provider_id)
         settings_row = _ensure_settings_row(conn)
 
@@ -655,13 +770,28 @@ async def update_provider(
         if not next_name:
             raise HTTPException(status_code=422, detail="Provider name cannot be blank.")
 
+        old_url = str(existing.get("base_url") or "").strip()
         next_url = (
-            _validate_base_url(payload.base_url)
+            _validate_base_url(payload.base_url, category=str(existing["category"]))
             if payload.base_url is not None
-            else str(existing.get("base_url") or "")
+            else old_url
         )
 
-        if payload.clear_api_key:
+        replacing_key = bool(payload.api_key is not None and payload.api_key.strip())
+        clearing_key = bool(payload.clear_api_key)
+        if payload.base_url is not None and bool(existing.get("encrypted_api_key")) and not (replacing_key or clearing_key):
+            old_parsed = urlparse(old_url)
+            new_parsed = urlparse(next_url)
+            if (old_parsed.scheme.lower(), old_parsed.netloc.lower()) != (
+                new_parsed.scheme.lower(),
+                new_parsed.netloc.lower(),
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Supply a new api_key or set clear_api_key=true when changing base_url host or scheme on a provider with a stored API key.",
+                )
+
+        if clearing_key:
             next_encrypted_key = None
             next_key_hint = ""
         elif payload.api_key is not None and payload.api_key.strip():
@@ -779,7 +909,7 @@ async def update_provider(
 
         assert updated is not None
         changed_fields = sorted(payload.model_fields_set - {"api_key"})
-        if payload.api_key and payload.api_key.strip():
+        if replacing_key:
             changed_fields.append("api_key_rotated")
         audit_details = {
             "name": next_name,
@@ -791,25 +921,9 @@ async def update_provider(
             "is_active": next_active,
             "is_default": next_default,
         }
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="provider.updated",
-            target_type="provider",
-            target_id=provider_id,
-            details=audit_details,
-        )
-        bump_config_version(conn, actor=actor, summary=f"Updated AI provider {next_name}")
+        return provider_id, audit_details, f"Updated AI provider {next_name}", _row_to_provider_summary(updated)
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="provider.updated",
-        target_type="provider",
-        target_id=provider_id,
-        details=audit_details,
-    )
-    return _row_to_provider_summary(updated)
+    return _execute_ai_mutation(admin, action="provider.updated", target_type="provider", op=_op)
 
 
 @router.delete("/providers/{provider_id}", summary="Delete an AI provider")
@@ -817,9 +931,7 @@ async def delete_provider(
     provider_id: str,
     admin: dict[str, Any] = Depends(_require_admin_with_rate_limit),
 ) -> dict[str, Any]:
-    actor = _actor_from_admin(admin)
-
-    with database_module.database() as conn:
+    def _op(conn: Any, _actor: str) -> tuple[str | None, dict[str, Any], str, dict[str, Any]]:
         existing = _assert_provider_exists(conn, provider_id)
         conn.execute("DELETE FROM ai.providers WHERE id = %s::uuid", (provider_id,))
         audit_details = {
@@ -827,25 +939,14 @@ async def delete_provider(
             "provider_type": str(existing["provider_type"]),
             "category": str(existing["category"]),
         }
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="provider.deleted",
-            target_type="provider",
-            target_id=provider_id,
-            details=audit_details,
+        return (
+            provider_id,
+            audit_details,
+            f"Deleted AI provider {existing['name']}",
+            {"deleted": True, "id": provider_id},
         )
-        bump_config_version(conn, actor=actor, summary=f"Deleted AI provider {existing['name']}")
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="provider.deleted",
-        target_type="provider",
-        target_id=provider_id,
-        details=audit_details,
-    )
-    return {"deleted": True, "id": provider_id}
+    return _execute_ai_mutation(admin, action="provider.deleted", target_type="provider", op=_op)
 
 
 @router.post("/providers/probe", response_model=ConnectionTestResult, summary="Probe an unsaved AI provider configuration")
@@ -854,7 +955,8 @@ async def probe_provider_endpoint(
     admin: dict[str, Any] = Depends(_require_admin_with_rate_limit),
 ) -> ConnectionTestResult:
     _validate_provider_category(payload.provider_type, payload.category)
-    cleaned_url = _validate_base_url(payload.base_url)
+    cleaned_url = _validate_base_url(payload.base_url, category=payload.category)
+    raw_key = payload.api_key.strip() if payload.api_key is not None and payload.api_key.strip() else None
 
     with database_module.database() as conn:
         settings_row = _ensure_settings_row(conn)
@@ -865,19 +967,32 @@ async def probe_provider_endpoint(
             deny_training_providers=bool(settings_row["deny_training_providers"]),
         )
         if payload.provider_id is not None and payload.provider_id.strip():
-            _assert_provider_exists(conn, payload.provider_id.strip())
+            existing_row = _assert_provider_exists(conn, payload.provider_id.strip())
+            if (
+                raw_key is None
+                and bool(existing_row.get("encrypted_api_key"))
+                and cleaned_url
+                and _normalize_base_url(cleaned_url) != _normalize_base_url(str(existing_row.get("base_url") or ""))
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Supply api_key explicitly when probing a custom base_url different from the saved provider.",
+                )
 
-    raw_key = payload.api_key.strip() if payload.api_key is not None and payload.api_key.strip() else None
-    result, models = model_manager.probe_provider(
-        payload.provider_type,
-        category=payload.category,
-        base_url=cleaned_url,
-        api_key=raw_key,
-        provider_id=payload.provider_id.strip() if payload.provider_id else None,
-        selected_model=payload.selected_model.strip(),
-        extra_headers_json=payload.extra_headers_json,
-        settings_json=payload.settings_json,
-    )
+    try:
+        result, models = model_manager.probe_provider(
+            payload.provider_type,
+            category=payload.category,
+            base_url=cleaned_url,
+            api_key=raw_key,
+            provider_id=payload.provider_id.strip() if payload.provider_id else None,
+            selected_model=payload.selected_model.strip(),
+            extra_headers_json=payload.extra_headers_json,
+            settings_json=payload.settings_json,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     model_dicts = [
         {
             "model_id": desc.model_id,
@@ -892,7 +1007,7 @@ async def probe_provider_endpoint(
     return ConnectionTestResult(
         ok=result.ok,
         status=result.status,
-        message=_sanitize_summary(result.message, max_len=400),
+        message=sanitize_secret_text(result.message, max_len=400),
         latency_ms=result.latency_ms,
         discovered_models=result.discovered_models or len(model_dicts),
         models=model_dicts,
@@ -922,7 +1037,7 @@ async def test_provider(
     return ConnectionTestResult(
         ok=result.ok,
         status=result.status,
-        message=_sanitize_summary(result.message, max_len=400),
+        message=sanitize_secret_text(result.message, max_len=400),
         latency_ms=result.latency_ms,
         discovered_models=result.discovered_models,
         models=[],
@@ -942,7 +1057,7 @@ async def refresh_models(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ProviderError as exc:
-        raise HTTPException(status_code=502, detail=_sanitize_summary(str(exc), max_len=400)) from exc
+        raise HTTPException(status_code=502, detail=sanitize_secret_text(str(exc), max_len=400)) from exc
 
     with database_module.database() as conn:
         rows = conn.execute(
@@ -1007,8 +1122,7 @@ async def toggle_provider_model(
     if not database_module.require_pg_uuid(provider_id) or not database_module.require_pg_uuid(model_row_id):
         raise HTTPException(status_code=404, detail="AI model not found.")
 
-    actor = _actor_from_admin(admin)
-    with database_module.database() as conn:
+    def _op(conn: Any, actor: str) -> tuple[str | None, dict[str, Any], str, ModelSummary]:
         updated = conn.execute(
             """UPDATE ai.models
                SET is_enabled = %s,
@@ -1026,29 +1140,10 @@ async def toggle_provider_model(
             "model_id": str(updated["model_id"]),
             "is_enabled": bool(payload.is_enabled),
         }
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="model.toggled",
-            target_type="model",
-            target_id=model_row_id,
-            details=audit_details,
-        )
-        bump_config_version(
-            conn,
-            actor=actor,
-            summary=f"{'Enabled' if payload.is_enabled else 'Disabled'} model {updated['model_id']}",
-        )
+        summary = f"{'Enabled' if payload.is_enabled else 'Disabled'} model {updated['model_id']}"
+        return model_row_id, audit_details, summary, _row_to_model_summary(updated)
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="model.toggled",
-        target_type="model",
-        target_id=model_row_id,
-        details=audit_details,
-    )
-    return _row_to_model_summary(updated)
+    return _execute_ai_mutation(admin, action="model.toggled", target_type="model", op=_op)
 
 
 @router.get("/settings", response_model=AISettingsPayload, summary="Read global AI control plane settings")
@@ -1063,10 +1158,9 @@ async def update_ai_settings(
     payload: AISettingsPayload,
     admin: dict[str, Any] = Depends(_require_admin_with_rate_limit),
 ) -> AISettingsPayload:
-    actor = _actor_from_admin(admin)
     fields = payload.model_fields_set
 
-    with database_module.database() as conn:
+    def _op(conn: Any, actor: str) -> tuple[str | None, dict[str, Any], str, AISettingsPayload]:
         current = _ensure_settings_row(conn)
         next_mode = payload.default_routing_mode if "default_routing_mode" in fields else current["default_routing_mode"]
         next_timeout = (
@@ -1123,6 +1217,7 @@ async def update_ai_settings(
                 actor,
             ),
         )
+        updated = _ensure_settings_row(conn)
         audit_details = {
             "default_routing_mode": next_mode,
             "default_timeout_seconds": next_timeout,
@@ -1132,26 +1227,9 @@ async def update_ai_settings(
             "deny_training_providers": next_deny_train,
             "enable_pii_protection": next_pii,
         }
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="settings.updated",
-            target_type="settings",
-            target_id="1",
-            details=audit_details,
-        )
-        bump_config_version(conn, actor=actor, summary="Updated AI control plane settings")
-        updated = _ensure_settings_row(conn)
+        return "1", audit_details, "Updated AI control plane settings", _row_to_settings_payload(updated)
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="settings.updated",
-        target_type="settings",
-        target_id="1",
-        details=audit_details,
-    )
-    return _row_to_settings_payload(updated)
+    return _execute_ai_mutation(admin, action="settings.updated", target_type="settings", op=_op)
 
 
 @router.get("/routing-profiles", response_model=list[RoutingProfilePayload], summary="List per-task routing profiles")
@@ -1178,10 +1256,9 @@ async def update_routing_profile(
     if payload.task_type is not None and payload.task_type != task_type:
         raise HTTPException(status_code=422, detail="Payload task_type does not match URL task_type.")
 
-    actor = _actor_from_admin(admin)
     fields = payload.model_fields_set
 
-    with database_module.database() as conn:
+    def _op(conn: Any, actor: str) -> tuple[str | None, dict[str, Any], str, RoutingProfilePayload]:
         existing = conn.execute(
             "SELECT * FROM ai.routing_profiles WHERE task_type = %s",
             (task_type,),
@@ -1293,25 +1370,14 @@ async def update_routing_profile(
             "require_output_validation": next_validation,
             "is_active": next_active,
         }
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="routing_profile.updated",
-            target_type="routing_profile",
-            target_id=task_type,
-            details=audit_details,
+        return (
+            task_type,
+            audit_details,
+            f"Updated routing profile {task_type}",
+            _row_to_routing_profile_payload(updated),
         )
-        bump_config_version(conn, actor=actor, summary=f"Updated routing profile {task_type}")
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="routing_profile.updated",
-        target_type="routing_profile",
-        target_id=task_type,
-        details=audit_details,
-    )
-    return _row_to_routing_profile_payload(updated)
+    return _execute_ai_mutation(admin, action="routing_profile.updated", target_type="routing_profile", op=_op)
 
 
 @router.get("/guardrails", response_model=list[GuardrailPayload], summary="List AI guardrail policies")
@@ -1337,10 +1403,8 @@ async def update_guardrails(
     if not items:
         raise HTTPException(status_code=422, detail="At least one guardrail policy must be provided.")
 
-    actor = _actor_from_admin(admin)
-    updated_rows: list[GuardrailPayload] = []
-
-    with database_module.database() as conn:
+    def _op(conn: Any, actor: str) -> tuple[str | None, dict[str, Any], str, GuardrailPayload | list[GuardrailPayload]]:
+        updated_rows: list[GuardrailPayload] = []
         for item in items:
             policy_key = item.policy_key.strip()
             if not policy_key:
@@ -1370,26 +1434,15 @@ async def update_guardrails(
             updated_rows.append(_row_to_guardrail_payload(row))
 
         policy_keys = [r.policy_key for r in updated_rows]
-        audit_details = {"policy_keys": policy_keys}
-        _record_ai_audit(
-            conn,
-            actor=actor,
-            action="guardrails.updated",
-            target_type="guardrail",
-            target_id=",".join(policy_keys),
-            details=audit_details,
+        result: GuardrailPayload | list[GuardrailPayload] = updated_rows[0] if is_single else updated_rows
+        return (
+            ",".join(policy_keys),
+            {"policy_keys": policy_keys},
+            f"Updated guardrails: {', '.join(policy_keys)}",
+            result,
         )
-        bump_config_version(conn, actor=actor, summary=f"Updated guardrails: {', '.join(policy_keys)}")
 
-    get_ai_registry().invalidate()
-    _mirror_admin_audit(
-        admin,
-        action="guardrails.updated",
-        target_type="guardrail",
-        target_id=",".join(policy_keys),
-        details=audit_details,
-    )
-    return updated_rows[0] if is_single else updated_rows
+    return _execute_ai_mutation(admin, action="guardrails.updated", target_type="guardrail", op=_op)
 
 
 @router.get("/versions", response_model=list[ConfigVersionSummary], summary="List AI configuration versions")
@@ -1571,7 +1624,7 @@ async def get_ai_analytics(
             "model_id": str(row.get("model_id") or ""),
             "task_type": str(row.get("task_type") or ""),
             "failure_kind": str(row.get("failure_kind") or "unknown"),
-            "error_summary": _sanitize_summary(row.get("error_summary"), max_len=240),
+            "error_summary": sanitize_secret_text(row.get("error_summary"), max_len=240),
             "created_at": row.get("created_at"),
         }
         for row in raw_failures

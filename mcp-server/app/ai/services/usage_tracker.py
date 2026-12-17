@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import re
 import uuid
 from typing import Any
 
 from ...core import database as database_module
 from ..core.registry import ModelRecord, ProviderRecord
 from ..providers.base import FailureKind
+from .crypto import sanitize_secret_text
 
 
 _VALID_FAILURE_KINDS: frozenset[str] = frozenset(
@@ -25,23 +25,9 @@ _VALID_FAILURE_KINDS: frozenset[str] = frozenset(
     }
 )
 
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(?:sk-or-v1-|sk-proj-|sk-|gsk_|AIza)[A-Za-z0-9_-]{6,}\b"),
-    re.compile(r"(Bearer\s+)[A-Za-z0-9._-]{6,}", re.IGNORECASE),
-    re.compile(r"((?:api[_-]?key|token|secret|password)\s*[:=]\s*)([^\s,;'\"]+)", re.IGNORECASE),
-)
-
 
 def _sanitize_summary(text: str | None, *, max_len: int = 240) -> str:
-    cleaned = " ".join(str(text or "").split())
-    if not cleaned:
-        return ""
-    for idx, pattern in enumerate(_SECRET_PATTERNS):
-        if idx == 0:
-            cleaned = pattern.sub("[REDACTED_KEY]", cleaned)
-        else:
-            cleaned = pattern.sub(r"\1[REDACTED_KEY]", cleaned)
-    return cleaned[:max_len]
+    return sanitize_secret_text(text, max_len=max_len)
 
 
 def _uuid_or_none(value: str | None) -> str | None:

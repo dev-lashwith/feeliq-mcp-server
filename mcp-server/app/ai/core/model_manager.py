@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx
 
@@ -14,12 +15,23 @@ from ..providers.base import (
     ProviderError,
 )
 from ..providers.factory import build_provider
+from ..services.crypto import sanitize_secret_text
 from .registry import (
     ProviderRecord,
     _row_to_provider,
     bump_config_version,
     get_ai_registry,
 )
+
+
+def _normalize_base_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return ""
+    parsed = urlparse(cleaned)
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
+    return cleaned.rstrip("/")
 
 
 def _load_provider_record(conn: Any, provider_id: str) -> ProviderRecord:
@@ -121,8 +133,19 @@ def probe_provider(
                 if row is not None:
                     existing = _row_to_provider(row)
 
-        if api_key is None and existing is not None:
-            resolved_key = existing.decrypt_api_key()
+        if existing is not None:
+            has_explicit_key = api_key is not None and bool(api_key.strip())
+            if (
+                not has_explicit_key
+                and existing.has_api_key
+                and base_url.strip()
+                and _normalize_base_url(base_url) != _normalize_base_url(existing.base_url)
+            ):
+                raise ValueError(
+                    "Supply api_key explicitly when probing a custom base_url different from the saved provider."
+                )
+            if api_key is None:
+                resolved_key = existing.decrypt_api_key()
 
         resolved_category: Literal["local", "cloud"] = (
             category
@@ -161,7 +184,16 @@ def probe_provider(
     adapter = build_provider(record, decrypted_key=resolved_key, transport=transport)
     conn_result = adapter.test_connection()
     if not conn_result.ok:
-        return conn_result, []
+        return (
+            ConnectionTestResult(
+                ok=False,
+                status=conn_result.status,
+                message=sanitize_secret_text(conn_result.message, max_len=300),
+                latency_ms=conn_result.latency_ms,
+                discovered_models=conn_result.discovered_models,
+            ),
+            [],
+        )
 
     try:
         models = adapter.list_models()
@@ -170,7 +202,7 @@ def probe_provider(
             ConnectionTestResult(
                 ok=False,
                 status="error",
-                message=str(exc)[:300],
+                message=sanitize_secret_text(str(exc), max_len=300),
                 latency_ms=conn_result.latency_ms,
                 discovered_models=0,
             ),
@@ -211,7 +243,8 @@ def test_provider_connection(
     adapter = build_provider(record, decrypted_key=decrypted_key, transport=transport)
     result = adapter.test_connection()
     new_status = "connected" if result.ok else "error"
-    last_error = None if result.ok else (result.message or "Connection test failed")[:500]
+    safe_message = sanitize_secret_text(result.message, max_len=500)
+    last_error = None if result.ok else (safe_message or "Connection test failed")
 
     with database_module.database() as conn:
         conn.execute(
@@ -251,7 +284,13 @@ def test_provider_connection(
         )
 
     get_ai_registry().invalidate()
-    return result
+    return ConnectionTestResult(
+        ok=result.ok,
+        status=result.status,
+        message=safe_message,
+        latency_ms=result.latency_ms,
+        discovered_models=result.discovered_models,
+    )
 
 
 def refresh_provider_models(
@@ -271,6 +310,7 @@ def refresh_provider_models(
     try:
         descriptors = adapter.list_models()
     except ProviderError as exc:
+        safe_error = sanitize_secret_text(str(exc), max_len=500)
         with database_module.database() as conn:
             conn.execute(
                 """UPDATE ai.providers
@@ -280,7 +320,7 @@ def refresh_provider_models(
                        updated_by = %s,
                        updated_at = NOW()
                    WHERE id = %s::uuid""",
-                (str(exc)[:500], actor, record.id),
+                (safe_error, actor, record.id),
             )
             bump_config_version(
                 conn,

@@ -998,3 +998,252 @@ def test_rate_limiting_and_edge_case_validations(monkeypatch: pytest.MonkeyPatch
     assert "Retry-After" in limited.headers
     with ai_admin_routes._rate_lock:
         ai_admin_routes._rate_buckets.clear()
+
+
+
+def test_last_error_sanitization_and_admin_audit_mirror(monkeypatch: pytest.MonkeyPatch):
+    client, headers, _email = _setup_admin_client(monkeypatch)
+    secret = "AIzaSySecretKey1234567890"
+
+    create_resp = client.post(
+        "/admin/ai/providers",
+        headers=headers,
+        json={
+            "name": "Gemini Audited",
+            "provider_type": "gemini",
+            "category": "cloud",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta",
+            "api_key": secret,
+            "extra_headers_json": {
+                "x-goog-api-key": "goog-header-secret-1111",
+                "api-subscription-key": "sub-key-secret-2222",
+                "proxy-authorization": "Bearer proxy-secret-3333",
+                "x-auth-token": "auth-tok-secret-4444",
+                "X-Custom-Safe": "ok",
+            },
+        },
+    )
+    assert create_resp.status_code == 201
+    created = create_resp.json()
+    pid = created["id"]
+    serialized = json.dumps(created)
+    for leaked in (
+        secret,
+        "goog-header-secret-1111",
+        "sub-key-secret-2222",
+        "proxy-secret-3333",
+        "auth-tok-secret-4444",
+    ):
+        assert leaked not in serialized
+    assert created["extra_headers_json"]["X-Custom-Safe"] == "ok"
+
+    # Verify telemetry.admin_audit recorded ai.provider.created cleanly
+    with database_module.database() as conn:
+        audit_rows = conn.execute(
+            "SELECT action, target_type, target_id, details_json FROM telemetry.admin_audit ORDER BY id ASC"
+        ).fetchall()
+        assert any(r["action"] == "ai.provider.created" and r["target_id"] == pid for r in audit_rows)
+        assert secret not in json.dumps(audit_rows, default=str)
+
+    # Mock failed test_provider_connection returning secrets in message & verify DB last_error is sanitized
+    def transport_err(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={
+                "error": {
+                    "message": "Auth failed for https://generativelanguage.googleapis.com/v1beta?key=AIzaSyLeakedQuery999 with Authorization: Bearer sk-or-v1-leaked8888 and x-goog-api-key: AIzaSyHeader777"
+                }
+            },
+        )
+
+    real_build_provider = model_manager.build_provider
+    monkeypatch.setattr(
+        model_manager,
+        "build_provider",
+        lambda rec, decrypted_key="", transport=None: real_build_provider(
+            rec, decrypted_key=decrypted_key, transport=httpx.MockTransport(transport_err)
+        ),
+    )
+
+    test_resp = client.post(f"/admin/ai/providers/{pid}/test", headers=headers)
+    assert test_resp.status_code == 200
+    assert test_resp.json()["ok"] is False
+    for leaked in ("AIzaSyLeakedQuery999", "sk-or-v1-leaked8888", "AIzaSyHeader777"):
+        assert leaked not in test_resp.json()["message"]
+
+    with database_module.database() as conn:
+        db_row = conn.execute("SELECT last_error FROM ai.providers WHERE id = %s::uuid", (pid,)).fetchone()
+        assert db_row is not None and db_row["last_error"]
+        for leaked in ("AIzaSyLeakedQuery999", "sk-or-v1-leaked8888", "AIzaSyHeader777"):
+            assert leaked not in db_row["last_error"]
+
+        # Even if a legacy/raw last_error existed in DB, GET /admin/ai/providers scrubs it on read
+        conn.execute(
+            "UPDATE ai.providers SET last_error = %s WHERE id = %s::uuid",
+            ("Raw leak Bearer sk-proj-rawdb1234 and ?api_key=rawquery5678", pid),
+        )
+
+    providers_list = client.get("/admin/ai/providers", headers=headers).json()
+    target = [p for p in providers_list if p["id"] == pid][0]
+    assert "sk-proj-rawdb1234" not in (target["last_error"] or "")
+    assert "rawquery5678" not in (target["last_error"] or "")
+    assert "[REDACTED_KEY]" in (target["last_error"] or "")
+
+
+def test_cloud_ssrf_and_stored_key_exfiltration_prevention(monkeypatch: pytest.MonkeyPatch):
+    import socket
+
+    client, headers, _email = _setup_admin_client(monkeypatch)
+
+    # 1. Cloud SSRF URLs blocked across create, probe, and patch
+    ssrf_urls = [
+        "http://169.254.169.254/latest/meta-data",
+        "http://127.0.0.1:8080/v1",
+        "http://localhost:11434/v1",
+        "http://10.0.0.5/v1",
+        "http://172.16.0.10/v1",
+        "http://192.168.1.50/v1",
+        "http://[::1]:8000/v1",
+        "http://0.0.0.0:8000/v1",
+        "http://metadata.google.internal/computeMetadata/v1",
+        "https://llm.internal/v1",
+        "https://printer.local/v1",
+    ]
+    for bad_url in ssrf_urls:
+        r_create = client.post(
+            "/admin/ai/providers",
+            headers=headers,
+            json={
+                "name": f"SSRF {bad_url}",
+                "provider_type": "custom_cloud",
+                "category": "cloud",
+                "base_url": bad_url,
+            },
+        )
+        assert r_create.status_code == 422, f"Expected 422 for cloud create {bad_url}"
+
+        r_probe = client.post(
+            "/admin/ai/providers/probe",
+            headers=headers,
+            json={
+                "provider_type": "custom_cloud",
+                "category": "cloud",
+                "base_url": bad_url,
+            },
+        )
+        assert r_probe.status_code == 422, f"Expected 422 for cloud probe {bad_url}"
+
+    # DNS resolution returning loopback must also be rejected for cloud
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+        ],
+    )
+    dns_ssrf = client.post(
+        "/admin/ai/providers",
+        headers=headers,
+        json={
+            "name": "DNS Rebind Cloud",
+            "provider_type": "custom_cloud",
+            "category": "cloud",
+            "base_url": "https://evil-rebind.example.com/v1",
+        },
+    )
+    assert dns_ssrf.status_code == 422
+
+    # Reset socket.getaddrinfo to offline-safe public DNS miss (or no-op) for remaining checks
+    def _offline_gai(host, port, *args, **kwargs):
+        raise socket.gaierror("offline test sandbox")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _offline_gai)
+
+    # Local category MUST still allow 127.0.0.1 and localhost
+    local_ok = client.post(
+        "/admin/ai/providers",
+        headers=headers,
+        json={
+            "name": "Local Loopback Ollama",
+            "provider_type": "ollama",
+            "category": "local",
+            "base_url": "http://127.0.0.1:11434",
+        },
+    )
+    assert local_ok.status_code == 201
+
+    # 2. Stored-key exfiltration protection in /probe and PATCH
+    cloud_resp = client.post(
+        "/admin/ai/providers",
+        headers=headers,
+        json={
+            "name": "Protected OpenAI",
+            "provider_type": "openai",
+            "category": "cloud",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "sk-proj-storedkey123456",
+        },
+    )
+    assert cloud_resp.status_code == 201
+    cloud_id = cloud_resp.json()["id"]
+
+    # /probe with provider_id + different base_url WITHOUT api_key -> 400
+    exfil_probe = client.post(
+        "/admin/ai/providers/probe",
+        headers=headers,
+        json={
+            "provider_type": "openai",
+            "category": "cloud",
+            "provider_id": cloud_id,
+            "base_url": "https://attacker.example.com/v1",
+        },
+    )
+    assert exfil_probe.status_code == 400
+
+    # Also test model_manager.probe_provider directly (defense-in-depth)
+    with pytest.raises(ValueError, match="Supply api_key explicitly"):
+        model_manager.probe_provider(
+            "openai",
+            category="cloud",
+            provider_id=cloud_id,
+            base_url="https://attacker.example.com/v1",
+        )
+
+    # /probe with provider_id + different base_url WITH explicit replacement api_key -> allowed
+    monkeypatch.setattr(
+        model_manager,
+        "probe_provider",
+        lambda *args, **kwargs: (
+            ConnectionTestResult(ok=True, status="connected", message="OK", latency_ms=10, discovered_models=0),
+            [],
+        ),
+    )
+    ok_probe_new_key = client.post(
+        "/admin/ai/providers/probe",
+        headers=headers,
+        json={
+            "provider_type": "openai",
+            "category": "cloud",
+            "provider_id": cloud_id,
+            "base_url": "https://custom-proxy.example.com/v1",
+            "api_key": "sk-proj-newkey999999",
+        },
+    )
+    assert ok_probe_new_key.status_code == 200
+
+    # PATCH changing base_url host/scheme on provider with stored key without new api_key or clear_api_key -> 400
+    exfil_patch = client.patch(
+        f"/admin/ai/providers/{cloud_id}",
+        headers=headers,
+        json={"base_url": "https://attacker.example.com/v1"},
+    )
+    assert exfil_patch.status_code == 400
+
+    # PATCH changing base_url host WITH new api_key -> 200
+    ok_patch_new_key = client.patch(
+        f"/admin/ai/providers/{cloud_id}",
+        headers=headers,
+        json={"base_url": "https://custom-proxy.example.com/v1", "api_key": "sk-proj-rotated777777"},
+    )
+    assert ok_patch_new_key.status_code == 200
+    assert ok_patch_new_key.json()["key_hint"] == "...7777"

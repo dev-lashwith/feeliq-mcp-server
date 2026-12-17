@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 import secrets
 import threading
 from pathlib import Path
@@ -110,3 +111,33 @@ def mask_secret_hint(secret: str) -> str:
     if len(cleaned) <= 4:
         return "***"
     return f"...{cleaned[-4:]}"
+
+
+_SECRET_SCRUB_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:sk-or-v1-|sk-proj-|sk-|gsk_|AIza)[A-Za-z0-9_-]{6,}\b"), "[REDACTED_KEY]"),
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/=-]{4,}", re.IGNORECASE), r"\1[REDACTED_KEY]"),
+    (
+        re.compile(
+            r"([?&](?:api[_-]?key|access_token|key|token|secret)=)([^&\s'\"<>]+)",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED_KEY]",
+    ),
+    (
+        re.compile(
+            r"((?:proxy-authorization|authorization|x-api-key|x-goog-api-key|api-subscription-key|x-auth-token|api[_-]?key|token|secret|password)\s*[:=]\s*)(?:(?:Bearer|Basic|Token)\s+)?([^\s,;'\"]+)",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED_KEY]",
+    ),
+)
+
+
+def sanitize_secret_text(text: str | None, *, max_len: int = 240) -> str:
+    """Normalize whitespace and scrub API keys, tokens, auth headers, and secret query params."""
+    cleaned = " ".join(str(text or "").split())
+    if not cleaned:
+        return ""
+    for pattern, repl in _SECRET_SCRUB_PATTERNS:
+        cleaned = pattern.sub(repl, cleaned)
+    return cleaned[:max_len]
