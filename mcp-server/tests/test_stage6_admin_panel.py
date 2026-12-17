@@ -47,19 +47,15 @@ def _FakeRequest(
 
 
 def _setup_db(monkeypatch, tmp_path):
-    storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     with admin_security._cache_lock:
         admin_security._auth_cache.clear()
     database_module.initialize_database()
     with database_module.database() as connection:
         connection.execute(
-            "INSERT INTO admin_users(email, display_name, password_hash, role) VALUES (?, ?, ?, ?)",
+            "INSERT INTO access.admin_users(email, display_name, password_hash, role) VALUES (%s, %s, %s, %s)",
             ("root@localhost", "Root Admin", admin_security.hash_password("SuperAdminPass123!"), "superadmin"),
         )
-        row = connection.execute("SELECT id, email, display_name, role FROM admin_users WHERE email = ?", ("root@localhost",)).fetchone()
+        row = connection.execute("SELECT id, email, display_name, role FROM access.admin_users WHERE email = %s", ("root@localhost",)).fetchone()
     return {**(database_module.row_dict(row) or {}), "token_hash": "root-token"}
 
 
@@ -192,8 +188,9 @@ def test_admin_directory_lockouts_metrics_and_system_status(monkeypatch, tmp_pat
     assert _run_coro(admin_api.list_lockouts(admin=admin_ctx))["lockouts"] == []
 
     status = _run_coro(admin_api.system_status(admin=admin_ctx))
-    assert status["database"]["journal_mode"] == "wal"
-    assert status["database"]["migrations_applied"] >= 6
+    assert status["database"]["backend"] == "postgres"
+    assert status["database"]["journal_mode"] == "postgres-pool"
+    assert status["database"]["migrations_applied"] >= 3
     assert status["security"]["password_pbkdf2_rounds"] == 600000
 
     metrics_data = _run_coro(admin_api.metrics(admin=admin_ctx))

@@ -7,7 +7,6 @@ import cv2
 from fastapi import Request
 import numpy as np
 
-import app.core.database as database_module
 import app.documents.document_api as document_api
 import app.vision.ollama_client as ollama_client
 from app.vision.crop import detect_timetable_crop
@@ -90,9 +89,6 @@ def test_concurrent_cell_transcription_preserves_order_and_blank_filtering(monke
 
 def test_upload_image_duplicate_detection_faculty_reuse_and_delete_lifecycle(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
 
     image_bytes = _encode_png(_make_bordered_table_image(margin=60))

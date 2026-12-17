@@ -2,7 +2,7 @@
 
 **Timetable Analyzer** is a production-ready **Model Context Protocol (MCP)** server and self-service **Developer Studio** platform by **FeelIQ Technologies** for turning academic timetable PDFs and images into structured, queryable, conflict-checked schedules and Excel workbooks.
 
-It detects timetable grids with OpenCV (including tight or pre-cropped screenshots), transcribes cells via a positioned digital-PDF fast path paired with concurrent Ollama vision OCR (`minicpm-v4.6:latest`), extracts full header metadata, subjects, faculty legends, and relationships (`full-page-v2`), indexes normalized schedule slots for instant free-faculty, free-room, workload, and clash queries, and runs across **Supabase PostgreSQL 17 + Supabase Storage** (with automatic local SQLite WAL + disk fallback when `DATABASE_URL` / Supabase keys are unset).
+It detects timetable grids with OpenCV (including tight or pre-cropped screenshots), transcribes cells via a positioned digital-PDF fast path paired with selectable vision OCR (**Ollama** local container, **Groq**, or **OpenRouter**), extracts full header metadata, subjects, faculty legends, and relationships (`full-page-v2`), indexes normalized schedule slots for instant free-faculty, free-room, workload, and clash queries, and runs on **local PostgreSQL 18** with persistent `/data` storage (or optional remote Supabase Storage).
 
 ---
 
@@ -19,12 +19,12 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 | `/studio/api/*` | Studio Session | Self-service REST endpoints (`/public-config`, `/signup`, `/login`, `/logout`, `/me`, `/account`, `/overview`, `/keys`, `/usage`, `/timetables`, `/playground/run`) proxied to `mcp-api` with CSRF protection and per-user IDOR/quota isolation. |
 | `GET /mcp/docs` | Public | Interactive MCP API Reference with clickable AI client setup guides and Terminal `Try` playground (`web` Next.js App Router). |
 | `GET /openapi.json` | Public | OpenAPI 3.1 schema generated dynamically from the live FastMCP tool registry (`mcp_openapi.py`), proxied to `mcp-api`. |
-| `GET /health` | Public | Server readiness, Ollama reachability, and configured model check, proxied to `mcp-api`. |
+| `GET /health` | Public | Server readiness, active AI provider (`ollama` / `groq` / `openrouter`), reachability, and configured model check, proxied to `mcp-api`. |
 | `POST /mcp` | Bearer Key | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`, `resources/read`, `prompts/get`), proxied to `mcp-api`. |
 | `POST /mcp/tools/{tool_name}` | Bearer Key | REST wrapper executing any registered MCP tool with JSON arguments, proxied to `mcp-api`. |
 | `GET /mcp/auth-check` | Bearer Key | Validates whether an `Authorization: Bearer <api-key>` token is active. |
 | `GET /mcp/whoami` | Bearer Key | Returns non-secret metadata for the caller's key (scope, owner, rate limit, CIDRs, expiry). |
-| `GET /api/pages/{page_id}/image` & `/crop` | Bearer Key | Streams rendered source page PNGs or timetable crop PNGs from Supabase Storage or local disk. |
+| `GET /api/pages/{page_id}/image` & `/crop` | Bearer Key | Streams rendered source page PNGs or timetable crop PNGs from local disk (`TIMETABLE_STORAGE_DIR` / `/data`) or optional Supabase Storage. |
 
 > **Note:** `/docs` and `/redoc` are disabled; the interactive API Reference is served at **`/mcp/docs`**. Operational `System & Health` diagnostic endpoints remain active on the backend and `/openapi.json` while hidden from the `/mcp/docs` sidebar.
 
@@ -34,11 +34,11 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 | --- | --- | --- |
 | `GET /` | Admin UI | Native desktop-style Admin Console (`admin-web` Next.js App Router) built on FeelIQ V10 tokens (`#004aad` / `#ffa51f` / `Poppins`). |
 | `GET /admin/health` | Public | Lightweight readiness probe proxied to `admin-api`, returning `{"status": "ok", "service": "admin"}`. |
-| `GET /admin/metrics`, `/system-status` | Admin Token | 24h request volume/latency telemetry, top keys/tools, pending signup counts, DB backend (`postgres` / `sqlite`), and storage mode (`supabase` / `local`). |
+| `GET /admin/metrics`, `/system-status` | Admin Token | 24h request volume/latency telemetry, top keys/tools, pending signup counts, PostgreSQL health (`postgres`), and storage mode (`local` / `supabase`). |
 | `/admin/users`, `/{id}/approve`, `/{id}/reject` | Admin Token | Create, edit, suspend/activate API users, process pending Studio signup approvals, and override per-user `max_keys` / `max_rate_limit_per_min` quotas. |
-| `/admin/keys`, `/{id}/rotate`, `/{id}/revoke`, `DELETE /{id}` | Admin Token | Issue, update scope/rate/CIDR policy, rotate with optional grace window, revoke, test, or permanently delete API keys. |
+| `/admin/keys`, `/{id}/rotate`, `/{id}/revoke`, `DELETE /{id}` | Admin Token | Issue, update scope/rate/CIDR policy, expire/rotate with optional grace window, revoke, test, or permanently delete API keys. |
 | `/admin/usage`, `/admin/usage/export` | Admin Token | Paginated activity & admin audit log stream with CSV export (formula-injection hardened). |
-| `GET/DELETE /admin/documents` | Admin Token | Moderate stored PDF/image datasets and cascade-delete DB records alongside Supabase Storage / disk files. |
+| `GET/DELETE /admin/documents` | Admin Token | Moderate stored PDF/image datasets and cascade-delete DB records alongside stored objects/files. |
 | `GET/PUT /admin/platform/settings` | Admin Token | Live governance toggles: `allow_public_signup`, `require_signup_approval`, `default_user_max_keys`, `default_rate_limit_per_min`, `maintenance_mode` (HTTP `503`), and `platform_announcement`. |
 | `/admin/admins`, `/sessions`, `/security/lockouts` | Admin Token | Multi-admin role directory (`superadmin` / `admin`), active session inspection, force logout (`logout-all`), and brute-force lockout clearing. |
 
@@ -47,10 +47,10 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 ## Technology Stack
 
 - **Frontend & Proxy Layer:** Next.js 15 (App Router, `output: "standalone"`), React 19, TypeScript, Tailwind CSS v4, shared `@feeliq/ui` design system, and Node 22 HTTP reverse-proxy entrypoints (`web/server.mjs`, `admin-web/server.mjs`)
-- **API & MCP Server:** Python 3.12+, FastAPI, Starlette, official `mcp` SDK (`FastMCP` Streamable HTTP)
-- **Database:** **Supabase PostgreSQL 17** via `psycopg[binary,pool]` (`ConnectionPool` tuned with `prepare_threshold=None` and `sslmode=require` for Supavisor transaction pooling) with automatic local **SQLite WAL** fallback
-- **Object Storage:** **Supabase Storage** (`timetable-files` private bucket over `httpx` REST API) with automatic local filesystem fallback under `TIMETABLE_STORAGE_DIR`
-- **Vision & OCR:** Local Ollama (`minicpm-v4.6:latest`) with configurable thread concurrency (`OLLAMA_CONCURRENCY`), PyMuPDF (`pymupdf`) positioned digital PDF word mapping, optional Tesseract OCR fallback
+- **API & MCP Server (`mcp-server/app/`):** Python 3.12+, FastAPI, Starlette, official `mcp` SDK (`FastMCP` Streamable HTTP), organized into domain packages (`admin/`, `api/`, `core/`, `documents/`, `mcp/`, `schedules/`, `security/`, `studio/`, `vision/`)
+- **Database:** **PostgreSQL 18** (`postgres:18-alpine` in Docker Compose or external `DATABASE_URL`) via `psycopg[binary,pool]` (`ConnectionPool` tuned with `prepare_threshold=None`)
+- **Object Storage:** Persistent local storage (`TIMETABLE_STORAGE_DIR` / Docker `timetable-data` volume), with optional **Supabase Storage** (`timetable-files` bucket over `httpx` REST API)
+- **Vision & OCR:** Configurable provider toggle supporting **Ollama** (`minicpm-v4.6:latest`), **Groq** (`qwen/qwen3.8-27b` with proactive TPM pacing & batched JPEG sheets), or **OpenRouter** (`qwen/qwen2.5-vl-72b-instruct`, `nvidia/nemotron-3.5-super-vl:free`, etc., with `reasoning: {enabled: false}` for thinking models), paired with PyMuPDF (`pymupdf`) positioned digital PDF word mapping and optional Tesseract OCR fallback
 - **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for contour/Hough crop detection, perspective rectification, and merged-cell grid reconstruction
 - **Schedule Intelligence:** Deterministic timetable & multi-batch lab parser (`schedule_parser.py`) + cross-timetable query/clash engine (`schedule_queries.py`)
 - **Export & UI:** Single-table and consolidated 4-sheet `.xlsx` export via `openpyxl`; FeelIQ V10 Next.js web applications (`web` & `admin-web`)
@@ -61,14 +61,13 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 
 - **Node.js:** 22.0 or newer (for local Next.js `web` & `admin-web` workspaces)
 - **Python:** 3.10 or newer (tested on Python 3.12+ / 3.15 in `.venv`)
-- **Ollama:** Installed and running locally with the vision model pulled:
-  ```powershell
-  ollama pull minicpm-v4.6:latest
-  ```
-  If Ollama is not running as a background service, run `ollama serve` in a separate terminal.
-- **Supabase Project (Recommended for Production):** PostgreSQL 17 database (`DATABASE_URL` Supavisor pooler URI on port `6543`) + private Storage bucket `timetable-files` (`SUPABASE_URL` + `SUPABASE_SECRET_KEY`). Leave unset to run completely offline against local SQLite + disk storage.
+- **AI Vision Provider (choose ONE in `.env`):**
+  - **Ollama (local / Docker):** `USE_OLLAMA_MODEL=true` (uses the Compose `ollama` container automatically, or run `ollama pull minicpm-v4.6:latest` locally)
+  - **Groq:** `USE_GROQ_MODEL=true` + `GROQ_API_KEY=...` (default model `qwen/qwen3.8-27b`)
+  - **OpenRouter:** `USE_OPENROUTER_MODEL=true` + `OPENROUTER_API_KEY=...` (vision-capable model such as `qwen/qwen2.5-vl-72b-instruct` or `nvidia/nemotron-3.5-super-vl:free`)
+- **PostgreSQL 18:** Included automatically in `docker-compose.yml` (`postgres:18-alpine` on `127.0.0.1:5432`) for Docker Compose and local `uvicorn`/`pytest` runs.
 - **Tesseract OCR (optional):** Available on `PATH` for OCR cues on scanned PDFs.
-- **Docker Desktop (optional):** If running via Docker Compose.
+- **Docker Desktop (recommended):** Runs the complete 6-service stack (`postgres`, `ollama`, `mcp-api`, `admin-api`, `web`, `admin-web`).
 
 ---
 
@@ -85,8 +84,9 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Edit `mcp-server/.env`:
-1. Set `ADMIN_BOOTSTRAP_EMAIL` and a unique `ADMIN_BOOTSTRAP_PASSWORD` (minimum 12 characters).
-2. *(Optional — Production Supabase mode)* Set `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `SUPABASE_STORAGE_BUCKET=timetable-files`. Ensure `mcp-server/migrations/postgres/0001_feeliq_studio_platform.sql` has been applied to your Supabase database and the private `timetable-files` bucket exists.
+1. Set **exactly one** vision provider flag to `true` (`USE_OLLAMA_MODEL`, `USE_GROQ_MODEL`, or `USE_OPENROUTER_MODEL`) and fill its API key/model if using a cloud provider.
+2. Set `ADMIN_BOOTSTRAP_EMAIL` and a unique `ADMIN_BOOTSTRAP_PASSWORD` (minimum 12 characters).
+3. Ensure `DATABASE_URL` points to your running PostgreSQL 18 instance (default `postgresql://postgres:feeliq_local_pg_2026@127.0.0.1:5432/postgres` matches the Docker Compose `postgres` container).
 
 ### 2. Start the MCP API & Developer Studio (`:8000`)
 
@@ -133,28 +133,59 @@ npm --workspace=admin-web run dev
 
 ## Run with Docker Compose
 
-From the project root in PowerShell (runs `ollama`, automatic model pull via `ollama-init`, internal `mcp-api` & `admin-api`, and public-facing `web` & `admin-web` containers completely inside Docker):
+From the project root in PowerShell (runs `postgres`, `ollama`, conditional `ollama-init`, internal `mcp-api` & `admin-api`, and public-facing `web` & `admin-web` containers completely inside Docker):
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Edit .env and set ADMIN_BOOTSTRAP_EMAIL, ADMIN_BOOTSTRAP_PASSWORD (>= 12 chars),
-# and optional DATABASE_URL / SUPABASE_URL / SUPABASE_SECRET_KEY
+# Edit .env: set ADMIN_BOOTSTRAP_PASSWORD (>= 12 chars), POSTGRES_PASSWORD,
+# and set ONLY ONE of USE_OLLAMA_MODEL, USE_GROQ_MODEL, or USE_OPENROUTER_MODEL to true
 docker compose up --build -d
 ```
 
 Useful Compose commands:
 
 ```powershell
-docker compose logs -f ollama-init   # monitor first-boot minicpm-v4.6:latest download
+docker compose logs -f ollama-init   # monitor first-boot Ollama download (skipped if Groq/OpenRouter is active)
 docker compose logs -f web admin-web
 docker compose logs -f mcp-api admin-api
 docker compose down
 ```
 
-- On first startup, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume so it persists across restarts and rebuilds (no host Ollama install required).
+- When `USE_OLLAMA_MODEL=true`, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume; when `USE_GROQ_MODEL=true` or `USE_OPENROUTER_MODEL=true`, `ollama-init` exits cleanly without downloading weights.
+- `mcp-api` loads the `USE_*` provider toggles from root `.env` via `env_file` so stale shell environment variables cannot override `.env`.
 - `mcp-api` (`:8000`) and `admin-api` (`:8001`) are exposed only on the internal Compose network (`expose`, with `TRUST_PROXY_HEADERS=true`).
 - `web` binds `${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000` (`http://localhost:8000`) and `admin-web` binds `127.0.0.1:${ADMIN_PORT:-8001}:3001` (`http://localhost:8001`). Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `web` on your local network (place behind an HTTPS reverse proxy on untrusted networks, set `TRUST_UPSTREAM_PROXY=true` only when behind that trusted proxy, and keep `admin-web` local).
-- Local fallback files and SQLite data persist inside the `timetable-data` Docker volume, and Ollama weights persist inside `ollama-data`.
+- PostgreSQL 18 data persists in `postgres-data` (`/var/lib/postgresql`), uploaded PDFs/images/crops persist in `timetable-data` (`/data`), and Ollama weights persist in `ollama-data`.
+
+### Inspecting the Local PostgreSQL Database
+
+- **`psql` in Docker:**
+  ```powershell
+  docker exec -it timetable_analyzer-test-1-postgres-1 psql -U postgres -d postgres
+  ```
+  Run `\dn` for schemas and `\dt access.*` / `\dt core.*` / `\dt schedule.*` for tables (user accounts, sessions, and API keys live in **`access`**, not `auth`).
+- **Desktop GUI (DBeaver / pgAdmin / VS Code):** Connect to `127.0.0.1:5432`, database `postgres`, user `postgres`, password `POSTGRES_PASSWORD`.
+- **Quick Web UI (Adminer):**
+  ```powershell
+  docker run --rm -d --name local-pg-ui -p 127.0.0.1:8080:8080 -e ADMINER_DESIGN=pepa-linha adminer
+  ```
+  Open `http://127.0.0.1:8080` using System `PostgreSQL`, Server `host.docker.internal:5432`, User `postgres`, Password `POSTGRES_PASSWORD`, Database `postgres`.
+
+### Migrating Application Data Between Machines
+
+To move **only application data** (PostgreSQL + `/data` files, excluding Ollama weights) to another Docker host without creating blank tables:
+
+1. **Export on the old machine:**
+   ```powershell
+   .\scripts\migrate-data.ps1 export
+   ```
+   *(Creates `backups/migration-<timestamp>/` containing `postgres.dump`, `timetable-data.tar.gz`, and `manifest.json` with SHA-256 checksums. On Linux/macOS use `./scripts/migrate-data.sh export`.)*
+2. **Copy that backup folder and `.env` securely** to the cloned repo on the new machine (never push them to GitHub; `backups/`, `*.dump`, and `*.tar.gz` are gitignored).
+3. **Import on the new machine:**
+   ```powershell
+   .\scripts\migrate-data.ps1 import -BackupDir .\backups\migration-<timestamp>
+   ```
+   The script verifies SHA-256 checksums, restores `postgres.dump` (including `public.schema_migrations`) and `/data` **before** starting `mcp-api` / `admin-api` so existing rows are preserved cleanly, and then starts the stack. Pass `-Force` (`--force` in `.sh`) only if intentionally overwriting an already populated database.
 
 ---
 
@@ -276,7 +307,7 @@ curl.exe http://localhost:8000/mcp/whoami -H "Authorization: Bearer YOUR_API_KEY
 | `get_timetable` | `read` | Retrieve a saved timetable, source-page details, version history, and latest legend extraction. |
 | `get_page_image` | `read` | Return a saved `source` page or `crop` image as base64 PNG. |
 | `set_manual_crop` | `extract` | Save manual crop coordinates (`x`, `y`, `width`, `height`) and optional metadata. |
-| `extract_timetable` | `extract` | Run grid reconstruction, digital-PDF fast path, and concurrent Ollama OCR on a saved crop and sync schedule slots. |
+| `extract_timetable` | `extract` | Run grid reconstruction, digital-PDF fast path, and active vision provider OCR (Ollama, Groq, or OpenRouter) on a saved crop and sync schedule slots. |
 | `analyze_faculty_table` | `extract` | Extract header metadata, subjects, faculty legends, and subject-faculty-batch-room relationships (`full-page-v2`). |
 | `save_timetable_corrections` | `extract` | Save an edited timetable as a new `corrected` version (preserving `ai_original`) and re-sync slots. |
 | `approve_timetable` | `approve` | Approve a reviewed timetable version (optionally supplying edited table/metadata) and re-sync slots. |
@@ -299,7 +330,7 @@ curl.exe http://localhost:8000/mcp/whoami -H "Authorization: Bearer YOUR_API_KEY
 | --- | --- | --- |
 | `export_timetable` | `read` | Export a single validated timetable JSON payload to an Excel (`.xlsx`) workbook (base64). |
 | `export_campus_schedule_report` | `read` | Export a consolidated 4-sheet `.xlsx` report (`Timetables Overview`, `Master Schedule`, `Faculty Workload`, `Clash Audit`). |
-| `check_backend_status` | `read` | Backend/admin diagnostic checking Ollama reachability and installed vision models. |
+| `check_backend_status` | `read` | Backend/admin diagnostic checking the active AI provider (`ollama` / `groq` / `openrouter`), reachability, and configured model. |
 
 ### MCP Resources, Prompts & Security Controls
 - **Resources (4):** `timetable://list`, `timetable://{timetable_id}`, `schedule://clashes`, `schedule://workload`
@@ -307,7 +338,7 @@ curl.exe http://localhost:8000/mcp/whoami -H "Authorization: Bearer YOUR_API_KEY
 - **Studio Multi-Tenant Isolation & Quotas:** Studio users can only inspect, update, rotate, revoke, or delete API keys they own (`user_id = current_user.id`) and are bounded by per-user `max_keys` and `max_rate_limit_per_min` caps (or global `platform.settings` defaults).
 - **API Key Scopes, CIDRs & Rotation:** Keys enforce hierarchical scopes (`read` < `extract` < `approve`), optional comma-separated IP/CIDR allowlists (`allowed_cidrs`, returning HTTP `403` when denied), and zero-downtime key rotation (`grace_minutes` / `grace_hours`) with immediate cache invalidation on update, revoke, or deletion.
 - **Cryptographic Hashing & Session Security:** Both Studio developer passwords and Admin passwords use `600,000`-round PBKDF2-SHA256 (with transparent login rehashing), Studio cookie mutations enforce double-submit `X-CSRF-Token` validation, API keys support optional HMAC-SHA256 peppering (`MCP_KEY_PEPPER`, backward-compatible with unpeppered keys), and verified lookups are cached in memory (`AUTH_CACHE_TTL_SECONDS`).
-- **Distributed Rate Limiting, Lockout & Maintenance:** Per-key fixed-minute counters (`rate_limit_windows`) persist in PostgreSQL / SQLite WAL across workers and return `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers (`429` + `Retry-After`). Failed Studio/Admin logins trigger brute-force lockouts (`ADMIN_LOGIN_MAX_ATTEMPTS`, `ADMIN_LOGIN_LOCKOUT_MINUTES`), and enabling `maintenance_mode` in `platform.settings` blocks protected `/mcp` & `/mcp/tools/*` traffic with HTTP `503`.
+- **Distributed Rate Limiting, Lockout & Maintenance:** Per-key fixed-minute counters (`rate_limit_windows`) persist in PostgreSQL across workers and return `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers (`429` + `Retry-After`). Failed Studio/Admin logins trigger brute-force lockouts (`ADMIN_LOGIN_MAX_ATTEMPTS`, `ADMIN_LOGIN_LOCKOUT_MINUTES`), and enabling `maintenance_mode` in `platform.settings` blocks protected `/mcp` & `/mcp/tools/*` traffic with HTTP `503`. Keys also track `status` (`active` / `revoked` / `expired`) and automatic `expires_at` (`MCP_DEFAULT_KEY_EXPIRY_DAYS`).
 
 ### Typical Workflow
 
@@ -321,19 +352,35 @@ curl.exe http://localhost:8000/mcp/whoami -H "Authorization: Bearer YOUR_API_KEY
 
 ## Configuration
 
-Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.example`), and Docker Compose overrides from the root `.env` (see `.env.example`):
+Settings for Docker Compose are loaded from the root `.env` (see [.env.example](.env.example)), and local Python runs outside Docker load `mcp-server/.env` (see [mcp-server/.env.example](mcp-server/.env.example)):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the local Ollama server. |
+| `USE_OLLAMA_MODEL` | `true` (if Groq & OpenRouter are `false`) | Enable local/Docker Ollama vision provider (only one `USE_*` flag may be `true`). |
+| `USE_GROQ_MODEL` | `false` | Enable Groq OpenAI-compatible vision API. |
+| `USE_OPENROUTER_MODEL` | `false` | Enable OpenRouter OpenAI-compatible vision API. |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the Ollama server (`http://ollama:11434` inside Compose). |
 | `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and legend extraction. |
 | `OLLAMA_TIMEOUT_SECONDS` | `180` | Request timeout (seconds) for Ollama inference calls. |
-| `OLLAMA_CONCURRENCY` | `4` | Concurrent worker threads used during cell vision transcription. |
+| `OLLAMA_CONCURRENCY` | `4` | Concurrent worker threads used during Ollama cell vision transcription. |
+| `GROQ_API_KEY` | unset | Groq API key (required when `USE_GROQ_MODEL=true`). |
+| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Groq OpenAI-compatible base URL. |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq vision model ID. |
+| `GROQ_TIMEOUT_SECONDS` | `60` | Request timeout (seconds) for Groq calls. |
+| `GROQ_CONCURRENCY` | `1` | Concurrent threads for Groq batch requests (`1` recommended on free TPM tiers). |
+| `OPENROUTER_API_KEY` | unset | OpenRouter API key (required when `USE_OPENROUTER_MODEL=true`). |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter base URL. |
+| `OPENROUTER_MODEL` | `qwen/qwen2.5-vl-72b-instruct` | Vision-capable OpenRouter model ID (e.g. `qwen/qwen2.5-vl-72b-instruct`, `nvidia/nemotron-3.5-super-vl:free`). |
+| `OPENROUTER_TIMEOUT_SECONDS` | `90` | Request timeout (seconds) for OpenRouter calls. |
+| `OPENROUTER_CONCURRENCY` | `2` | Concurrent threads for OpenRouter batch requests. |
+| `OPENROUTER_APP_NAME` / `OPENROUTER_SITE_URL` | `FeelIQ Timetable Analyzer` / `http://localhost:8000` | Optional `X-Title` / `HTTP-Referer` headers sent to OpenRouter. |
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | Fallback per-minute request limit per API key across workers (`0` disables). |
+| `MCP_DEFAULT_KEY_EXPIRY_DAYS` | `90` | Default expiration window (days) applied to newly created API keys. |
 | `MCP_KEY_PEPPER` | unset | Optional server-side HMAC-SHA256 pepper for newly created API keys (legacy keys still verify). |
 | `AUTH_CACHE_TTL_SECONDS` | `15` | In-memory TTL cache (seconds) for verified API keys (`0` disables caching). |
 | `TRUST_PROXY_HEADERS` | `false` | Trust `X-Forwarded-For` client IP headers in FastAPI for CIDR checks and login lockouts (automatically `true` inside Compose for `mcp-api`/`admin-api`). |
 | `TRUST_UPSTREAM_PROXY` | `false` | Trust `X-Forwarded-For` / `X-Real-IP` / `Forwarded` headers arriving at the `web` / `admin-web` Node proxies (enable only behind an upstream reverse proxy). |
+| `MCP_ALLOWED_HOSTS` | unset | Comma-separated extra `Host` header entries accepted by `mcp-api` (Compose service hostnames `mcp-api:8000` & `localhost` allowed automatically). |
 | `MCP_API_INTERNAL_URL` | `http://127.0.0.1:8000` | Upstream `mcp-api` origin used by `web/server.mjs` (`http://mcp-api:8000` in Compose). |
 | `ADMIN_API_INTERNAL_URL` | `http://127.0.0.1:8001` | Upstream `admin-api` origin used by `admin-web/server.mjs` (`http://admin-api:8001` in Compose). |
 | `ADMIN_LOGIN_MAX_ATTEMPTS` | `5` | Failed login attempts before temporary HTTP `429` lockout. |
@@ -342,12 +389,11 @@ Settings for local runs are loaded from `mcp-server/.env` (see `mcp-server/.env.
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated extra CORS origins (`localhost`/`127.0.0.1` allowed automatically). |
 | `PDF_RENDER_DPI` | `200` | DPI used when rendering PDF pages to PNG. |
 | `MAX_PDF_PAGES` | `100` | Maximum allowed pages per uploaded PDF. |
-| `TIMETABLE_STORAGE_DIR` | `mcp-server/data` | Root directory for local fallback files/SQLite when Supabase is not configured. |
-| `DATABASE_URL` | unset | PostgreSQL 17 / Supabase Supavisor transaction pooler URI (`port 6543`, `sslmode=require`). Enables `psycopg_pool.ConnectionPool` with `prepare_threshold=None`. |
-| `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `10` | Minimum and maximum connection pool size when `DATABASE_URL` is set. |
-| `SUPABASE_URL` | unset | Supabase Project API URL (e.g. `https://qhmyqoapwnhvxlhvujdw.supabase.co`). |
-| `SUPABASE_SECRET_KEY` | unset | Supabase server secret (`sb_secret_...` or legacy `SUPABASE_SERVICE_ROLE_KEY`) used to store/stream objects in private bucket `timetable-files`. |
-| `SUPABASE_STORAGE_BUCKET` | `timetable-files` | Target private Supabase Storage bucket name. |
+| `TIMETABLE_STORAGE_DIR` | `mcp-server/data` (`/data` in Docker) | Root directory for stored PDFs, rendered page PNGs, and timetable crops when using local storage. |
+| `POSTGRES_DB` / `POSTGRES_PORT` / `POSTGRES_PASSWORD` | `postgres` / `5432` / `feeliq_local_pg_2026` | Local Docker PostgreSQL 18 container settings. |
+| `DATABASE_URL` | Required (`postgresql://...`) | PostgreSQL 18 connection string (`@postgres:5432/postgres` in Docker; `@127.0.0.1:5432/postgres` locally). Enables `psycopg_pool.ConnectionPool`. |
+| `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `10` | Minimum and maximum PostgreSQL connection pool size. |
+| `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_STORAGE_BUCKET` | unset / `timetable-files` | Optional remote Supabase Storage bucket instead of local disk storage. |
 | `ADMIN_BOOTSTRAP_EMAIL` | unset | Initial administrator email for the Admin Console (`:8001`). |
 | `ADMIN_BOOTSTRAP_PASSWORD` | unset | Initial administrator password (minimum 12 characters). |
 
@@ -355,25 +401,18 @@ Upload limits enforced by the server: **20 MB** max upload size and **40 megapix
 
 ---
 
-## Persistence, Supabase PostgreSQL & Migrations
+## Persistence, PostgreSQL 18 & Migrations
 
-### Production Supabase PostgreSQL 17 (`mcp-server/migrations/postgres/0001_feeliq_studio_platform.sql`)
-When `DATABASE_URL` is set, the backend connects over `psycopg_pool` to five isolated schemas (with Row Level Security enforced for server DB roles and extensions `pgcrypto`, `citext`, `pg_trgm`, `btree_gist`):
-- **`core`:** `documents`, `pages`, `timetables`, `timetable_versions`, `page_extractions`, `verification_log`
-- **`schedule`:** `subjects`, `faculty`, `schedule_slots` (with generated `INT4RANGE` `time_window` and `GiST` index)
-- **`access`:** `admin_users`, `admin_sessions`, `admin_login_attempts`, `api_users`, `user_sessions`, `api_keys`
-- **`telemetry`:** `api_activity`, `admin_audit`, `rate_limit_windows`
-- **`platform`:** `settings`
+`initialize_database()` connects over `psycopg_pool` to `DATABASE_URL` (PostgreSQL 18) and automatically applies ordered SQL migrations in `mcp-server/migrations/postgres/` (tracked in `public.schema_migrations`):
 
-### Offline SQLite Fallback Migrations (`mcp-server/migrations/`)
-When `DATABASE_URL` is unset, `initialize_database()` configures SQLite WAL mode under `TIMETABLE_STORAGE_DIR` and applies numbered migrations `0001`–`0007`:
-1. `0001_document_timetable_store.sql` — `documents`, `pages`, `timetables`, `timetable_versions`, `page_extractions`, `verification_log`
-2. `0002_admin_and_api_access.sql` — `admin_users`, `admin_sessions`, `api_users`, `api_keys`, `api_activity`, `admin_audit`
-3. `0003_schedule_slots.sql` — `schedule_slots` (normalized schedule index with `ON DELETE CASCADE`)
-4. `0004_key_scopes_and_limits.sql` — `api_keys.scope` (`read`/`extract`/`approve`) and `api_keys.rate_limit_per_min`
-5. `0005_production_auth.sql` — `api_keys.allowed_cidrs`, `api_keys.rotated_from_id`, `admin_sessions` client tracking, `admin_login_attempts`, `rate_limit_windows`
-6. `0006_admin_scalability.sql` — `admin_users.role` (`superadmin`/`admin`/`viewer`)
-7. `0007_studio_and_platform_controls.sql` — `user_sessions`, `platform_settings`, `api_users` approval/quotas, `owner_user_id` ownership, `subjects`, `faculty`, `admin_audit` extended columns
+1. `0001_feeliq_studio_platform.sql` — creates isolated application schemas (`core`, `schedule`, `access`, `telemetry`, `platform`), extensions (`pgcrypto`, `citext`, `pg_trgm`, `btree_gist`), GiST/GIN indexes, and server-role RLS policies:
+   - **`core`:** `documents`, `pages`, `timetables`, `timetable_versions`, `page_extractions`, `verification_log`
+   - **`schedule`:** `subjects`, `faculty`, `schedule_slots` (with generated `INT4RANGE` `time_window` and `GiST` index)
+   - **`access`:** `admin_users`, `admin_sessions`, `admin_login_attempts`, `api_users`, `user_sessions`, `api_keys`
+   - **`telemetry`:** `api_activity`, `admin_audit`, `rate_limit_windows`
+   - **`platform`:** `settings`
+2. `0002_api_users_audit_columns.sql` — adds `created_by` / `updated_by` audit columns to `access.api_users`.
+3. `0003_all_tables_audit_and_key_expiry.sql` — enforces `created_by` / `updated_by` across all application tables and adds API key `status` (`active` / `revoked` / `expired`) + `expires_at` expiration tracking.
 
 ---
 
@@ -398,7 +437,9 @@ From `mcp-server/` (Python backend):
 
 ## Troubleshooting & Known Limitations
 
-- **Ollama unavailable / model missing:** Ensure Ollama is running (`ollama serve`), `OLLAMA_BASE_URL` is reachable, and `ollama list` includes `minicpm-v4.6:latest` (check `http://localhost:8000/health`).
+- **AI provider `invalid` or `Multiple AI providers are true`:** Set **only one** of `USE_OLLAMA_MODEL`, `USE_GROQ_MODEL`, or `USE_OPENROUTER_MODEL` to `true` in `.env` and recreate the container with `docker compose up -d mcp-api`.
+- **Ollama unavailable / model missing:** Ensure Ollama is running (`ollama serve` locally or the Compose `ollama` container is healthy) and `OLLAMA_MODEL` (`minicpm-v4.6:latest`) is pulled (check `http://localhost:8000/health`).
+- **Groq / OpenRouter rate limits (`429`):** Groq TPM quotas (`8,000` TPM) are paced automatically when `GROQ_CONCURRENCY=1`; OpenRouter `:free` models share upstream rate limits—switch to another vision model or a credited model ID in `.env` and recreate `mcp-api`.
 - **401 Unauthorized / 429 Rate Limit / 503 Maintenance on `/mcp` or `/mcp/tools/*`:** Verify the `Authorization: Bearer <api-key>` header and key scope using `GET /mcp/auth-check`, check `/studio` for key status/quotas, or inspect **Platform Controls** (`maintenance_mode`) in the Admin Console (`http://localhost:8001`).
 - **Crop detection on borderless vs pre-cropped images:** OpenCV detection works best on ruled tables and supports full-image fallback on tight pre-cropped tables (`_full_image_crop_if_valid_grid`); use `set_manual_crop` if a layout is skewed or borderless, keeping separate faculty legends outside the crop.
 - **Scanned PDFs:** Install Tesseract OCR and ensure `tesseract` is on `PATH` for OCR cues; digital PDFs automatically use positioned PyMuPDF words to skip Ollama on matched grid cells.

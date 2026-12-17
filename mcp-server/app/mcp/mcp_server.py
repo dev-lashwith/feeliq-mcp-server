@@ -11,18 +11,59 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Literal, TypeVar, overload
 from functools import wraps
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import UploadFile
 
-from ..core.config import MAX_UPLOAD_BYTES
+from ..core.config import CORS_ALLOWED_ORIGINS, MAX_UPLOAD_BYTES, MCP_ALLOWED_HOSTS
 from ..security.admin_security import current_mcp_key_id, current_mcp_key_scope, record_mcp_usage, scope_allows
+
+
+def _build_mcp_transport_security() -> TransportSecuritySettings:
+    allowed_hosts = [
+        "127.0.0.1:*",
+        "127.0.0.1",
+        "localhost:*",
+        "localhost",
+        "[::1]:*",
+        "mcp-api:*",
+        "mcp-api",
+        "host.docker.internal:*",
+        "host.docker.internal",
+    ]
+    allowed_origins = [
+        "http://127.0.0.1:*",
+        "https://127.0.0.1:*",
+        "http://127.0.0.1",
+        "http://localhost:*",
+        "https://localhost:*",
+        "http://localhost",
+        "http://[::1]:*",
+        "https://[::1]:*",
+    ]
+    for extra in (h.strip() for h in MCP_ALLOWED_HOSTS.split(",") if h.strip()):
+        if extra not in allowed_hosts:
+            allowed_hosts.append(extra)
+    for origin in (o.strip() for o in CORS_ALLOWED_ORIGINS.split(",") if o.strip()):
+        if origin not in allowed_origins:
+            allowed_origins.append(origin)
+        netloc = urlparse(origin).netloc
+        if netloc and netloc not in allowed_hosts:
+            allowed_hosts.append(netloc)
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
 
 
 mcp = FastMCP(
     "Timetable Analyzer",
     max_request_body_size=28 * 1024 * 1024,
+    transport_security=_build_mcp_transport_security(),
     instructions=(
         "Use the Timetable Analyzer MCP API to upload timetable files, review crop detection, extract grid data, "
         "analyze faculty, save corrections, approve versions, and export workbooks. "

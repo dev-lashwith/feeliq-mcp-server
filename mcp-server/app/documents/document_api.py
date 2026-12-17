@@ -11,11 +11,11 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from ..security.admin_security import current_mcp_actor, current_mcp_auth_info
-from ..core.config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, OLLAMA_MODEL, PDF_RENDER_DPI, STORAGE_ROOT
+from ..core.config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, PDF_RENDER_DPI, STORAGE_ROOT
 from ..vision.crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
 from ..core.database import database, parse_json_field, require_pg_uuid
 from ..vision.grid import GridDetectionError, analyze_table_grid
-from ..vision.ollama_client import OllamaError, extract_page_entities
+from ..vision.ollama_client import OllamaError, active_ai_model, extract_page_entities
 from ..vision.page_analysis import (
     analyze_page_layout,
     extract_legend_from_page,
@@ -817,6 +817,7 @@ async def analyze_original_page(timetable_id: str) -> dict:
     if extraction["page_details"]:
         existing_metadata = _merge_metadata_defaults(existing_metadata, extraction["page_details"][0])
     actor = current_mcp_actor()
+    model_name = active_ai_model()
     with database() as connection:
         connection.execute(
             "UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s",
@@ -825,16 +826,16 @@ async def analyze_original_page(timetable_id: str) -> dict:
         connection.execute(
             """INSERT INTO core.page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json,
                confidence, verification_status, created_by, updated_by) VALUES (%s, %s, 'full-page-v2', %s, %s, %s, 'unverified', %s, %s)""",
-            (timetable_id, OLLAMA_MODEL, json.dumps(ocr_layout, ensure_ascii=False),
+            (timetable_id, model_name, json.dumps(ocr_layout, ensure_ascii=False),
              json.dumps(extraction, ensure_ascii=False), confidence, actor, actor),
         )
         connection.execute(
             "INSERT INTO core.verification_log(timetable_id, item_type, status, details_json, created_by, updated_by) VALUES (%s, 'page_extraction', 'unverified', %s, %s, %s)",
-            (timetable_id, json.dumps({"model": OLLAMA_MODEL, "ocr_source": (ocr_layout or {}).get("source")}), actor, actor),
+            (timetable_id, json.dumps({"model": model_name, "ocr_source": (ocr_layout or {}).get("source")}), actor, actor),
         )
     sync_timetable_schedule(timetable_id)
     return {"data": extraction, "confidence": confidence, "verification_status": "unverified",
-            "model": OLLAMA_MODEL, "prompt_version": "full-page-v2",
+            "model": model_name, "prompt_version": "full-page-v2",
             "metadata": existing_metadata, "source_page": row["page_number"], "ocr": ocr_layout}
 
 

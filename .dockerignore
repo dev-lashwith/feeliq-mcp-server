@@ -15,3 +15,6 @@ mcp-server/.env
 *.py[cod]
 .pytest_cache
 *.tsbuildinfo
+backups
+*.dump
+*.tar.gz

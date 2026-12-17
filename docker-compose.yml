@@ -1,22 +1,38 @@
 x-shared-env: &shared-env
   TIMETABLE_STORAGE_DIR: /data
-  DATABASE_URL: ${DATABASE_URL:-}
+  DATABASE_URL: ${DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD:-feeliq_local_pg_2026}@postgres:5432/postgres}
   DB_POOL_MIN: ${DB_POOL_MIN:-1}
   DB_POOL_MAX: ${DB_POOL_MAX:-10}
-  SUPABASE_URL: ${SUPABASE_URL:-}
-  SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
-  SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
-  SUPABASE_STORAGE_BUCKET: ${SUPABASE_STORAGE_BUCKET:-timetable-files}
   MCP_KEY_PEPPER: ${MCP_KEY_PEPPER:-}
   AUTH_CACHE_TTL_SECONDS: ${AUTH_CACHE_TTL_SECONDS:-15}
   MCP_RATE_LIMIT_PER_MIN: ${MCP_RATE_LIMIT_PER_MIN:-120}
   USER_SESSION_TTL_HOURS: ${USER_SESSION_TTL_HOURS:-168}
+  MCP_DEFAULT_KEY_EXPIRY_DAYS: ${MCP_DEFAULT_KEY_EXPIRY_DAYS:-90}
   TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
   ADMIN_LOGIN_MAX_ATTEMPTS: ${ADMIN_LOGIN_MAX_ATTEMPTS:-5}
   ADMIN_LOGIN_LOCKOUT_MINUTES: ${ADMIN_LOGIN_LOCKOUT_MINUTES:-15}
   CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+  MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
 
 services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feeliq_local_pg_2026}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-postgres} -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
@@ -47,9 +63,16 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-minicpm-v4.6:latest}
+      USE_OLLAMA_MODEL: ${USE_OLLAMA_MODEL:-}
+      USE_GROQ_MODEL: ${USE_GROQ_MODEL:-false}
+      USE_OPENROUTER_MODEL: ${USE_OPENROUTER_MODEL:-false}
     entrypoint: ["/bin/sh", "-lc"]
     command:
       - >
+        if [ "$$USE_OLLAMA_MODEL" = "false" ] || { [ -z "$$USE_OLLAMA_MODEL" ] && { [ "$$USE_GROQ_MODEL" = "true" ] || [ "$$USE_OPENROUTER_MODEL" = "true" ]; }; }; then
+          echo "Skipping Ollama model pull because USE_OLLAMA_MODEL is disabled.";
+          exit 0;
+        fi;
         echo "Ensuring Ollama model $$OLLAMA_MODEL is installed..." &&
         ollama pull "$$OLLAMA_MODEL"
 
@@ -60,8 +83,13 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      postgres:
+        condition: service_healthy
       ollama:
         condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
       <<: *shared-env
       TRUST_PROXY_HEADERS: "true"
@@ -69,6 +97,18 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-minicpm-v4.6:latest}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
       OLLAMA_CONCURRENCY: ${OLLAMA_CONCURRENCY:-4}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai/v1}
+      GROQ_MODEL: ${GROQ_MODEL:-qwen/qwen3.8-27b}
+      GROQ_TIMEOUT_SECONDS: ${GROQ_TIMEOUT_SECONDS:-60}
+      GROQ_CONCURRENCY: ${GROQ_CONCURRENCY:-1}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-qwen/qwen2.5-vl-72b-instruct}
+      OPENROUTER_TIMEOUT_SECONDS: ${OPENROUTER_TIMEOUT_SECONDS:-90}
+      OPENROUTER_CONCURRENCY: ${OPENROUTER_CONCURRENCY:-2}
+      OPENROUTER_APP_NAME: ${OPENROUTER_APP_NAME:-FeelIQ Timetable Analyzer}
+      OPENROUTER_SITE_URL: ${OPENROUTER_SITE_URL:-http://localhost:8000}
       PDF_RENDER_DPI: ${PDF_RENDER_DPI:-200}
       MAX_PDF_PAGES: ${MAX_PDF_PAGES:-100}
     volumes:
@@ -95,6 +135,8 @@ services:
     volumes:
       - timetable-data:/data
     depends_on:
+      postgres:
+        condition: service_healthy
       mcp-api:
         condition: service_healthy
     expose:
@@ -149,5 +191,6 @@ services:
       start_period: 15s
 
 volumes:
+  postgres-data:
   ollama-data:
   timetable-data:
