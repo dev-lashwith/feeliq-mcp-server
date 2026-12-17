@@ -23,6 +23,9 @@ USE_OLLAMA_MODEL = (
     else not (USE_GROQ_MODEL or USE_OPENROUTER_MODEL)
 )
 
+LOCAL_MODELS = _parse_bool_env("LOCAL_MODELS", True)
+CLOUD_MODELS = _parse_bool_env("CLOUD_MODELS", bool(USE_GROQ_MODEL or USE_OPENROUTER_MODEL))
+
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "minicpm-v4.6:latest").strip() or "minicpm-v4.6:latest"
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180"))
@@ -55,6 +58,7 @@ OPENROUTER_APP_NAME = os.getenv("OPENROUTER_APP_NAME", "FeelIQ Timetable Analyze
 OPENROUTER_SITE_URL = os.getenv("OPENROUTER_SITE_URL", "http://localhost:8000").strip() or "http://localhost:8000"
 MCP_RATE_LIMIT_PER_MIN = max(0, int(os.getenv("MCP_RATE_LIMIT_PER_MIN", "120")))
 MCP_KEY_PEPPER = os.getenv("MCP_KEY_PEPPER", "").strip()
+AI_ENCRYPTION_KEY = os.getenv("AI_ENCRYPTION_KEY", "").strip()
 AUTH_CACHE_TTL_SECONDS = max(0, int(os.getenv("AUTH_CACHE_TTL_SECONDS", "15")))
 TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "false").strip().lower() in {"1", "true", "yes"}
 ADMIN_LOGIN_MAX_ATTEMPTS = max(3, int(os.getenv("ADMIN_LOGIN_MAX_ATTEMPTS", "5")))
