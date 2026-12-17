@@ -10,7 +10,7 @@ class CapabilityManager:
     @staticmethod
     def required_capabilities(request: StandardizedRequest) -> set[str]:
         """Return the full set of required/preferred capabilities for `request`."""
-        caps: set[str] = set()
+        caps: set[str] = set(request.required_capabilities or ())
         if (
             request.task_type in {"vision", "table_extraction"}
             or bool(request.images)
@@ -35,7 +35,7 @@ class CapabilityManager:
         model: ModelRecord | None = None,
     ) -> set[str]:
         """Return strict capability gates that cannot be satisfied by prompt/adapter fallback."""
-        hard: set[str] = set()
+        hard: set[str] = set(request.required_capabilities or ())
         if (
             request.task_type in {"vision", "table_extraction"}
             or bool(request.images)

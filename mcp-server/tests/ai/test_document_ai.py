@@ -521,7 +521,7 @@ def test_ai_backend_status_reports_ai_core_and_health_compatible_keys(monkeypatc
     assert "minicpm-v4.6:latest" in status["installed_models"]
 
 
-def test_extract_page_entities_non_sarvam_cloud_scales_jpeg_and_output_guard_rejects_bad_stage2(monkeypatch):
+def test_extract_page_entities_non_sarvam_cloud_scales_jpeg(monkeypatch):
     from app.ai.services import document_ai
 
     monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-standard-doc-key")
@@ -701,6 +701,358 @@ def test_composite_sarvam_stage2_output_guard_rejects_missing_faculty(monkeypatc
             )
         )
     assert exc_info.value.failure_kind == "invalid_response"
+
+    with database_module.database() as conn:
+        logs = conn.execute(
+            """SELECT request_id::text AS request_id, task_type, provider_type, success, error_code
+               FROM ai.usage_logs
+               ORDER BY id ASC"""
+        ).fetchall()
+    assert len(logs) == 2
+    assert logs[0]["request_id"] == logs[1]["request_id"]
+    assert logs[0]["success"] is True
+    assert logs[1]["task_type"] == "text"
+    assert logs[1]["success"] is False
+    assert logs[1]["error_code"] == "invalid_response"
+
+
+def test_composite_sarvam_stage2_falls_back_across_providers_and_redacts_pii_from_pdf(monkeypatch):
+    from app.ai.services import document_ai
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-sarvam-pii-fallback-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", False)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        sarvam_pid = _insert_provider(
+            conn,
+            name="Sarvam AI",
+            provider_type="sarvam",
+            category="cloud",
+            base_url="https://api.sarvam.ai/v1",
+            api_key="sarvam_test_key",
+            selected_model="sarvam-document-intelligence",
+            settings_json={"poll_interval_seconds": 0.0, "is_free_tier": True},
+            zdr_attested=True,
+            no_training_attested=True,
+            is_default=True,
+            priority=10,
+        )
+        _insert_model(
+            conn,
+            provider_id=sarvam_pid,
+            model_id="sarvam-document-intelligence",
+            capabilities={"text": False, "vision": True, "pdf": True, "ocr": True, "json_output": False},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+        )
+        groq_pid = _insert_provider(
+            conn,
+            name="Groq Bad JSON",
+            provider_type="groq",
+            category="cloud",
+            base_url="https://api.groq.com/openai/v1",
+            api_key="gsk_primary_key",
+            selected_model="llama-3.3-70b-versatile",
+            settings_json={"is_free_tier": True, "max_retries": 0},
+            zdr_attested=True,
+            no_training_attested=True,
+            priority=20,
+        )
+        _insert_model(
+            conn,
+            provider_id=groq_pid,
+            model_id="llama-3.3-70b-versatile",
+            capabilities={"text": True, "vision": False, "json_output": True},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+        )
+        openrouter_pid = _insert_provider(
+            conn,
+            name="OpenRouter Fallback",
+            provider_type="openrouter",
+            category="cloud",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="sk-or-fallback-key",
+            selected_model="meta-llama/llama-3.3-70b-instruct:free",
+            settings_json={"is_free_tier": True, "max_retries": 0},
+            zdr_attested=True,
+            no_training_attested=True,
+            priority=30,
+        )
+        _insert_model(
+            conn,
+            provider_id=openrouter_pid,
+            model_id="meta-llama/llama-3.3-70b-instruct:free",
+            capabilities={"text": True, "vision": False, "json_output": True},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+        )
+        conn.execute("UPDATE ai.settings SET config_version = config_version + 1 WHERE id = 1")
+    get_ai_registry().invalidate()
+
+    uploaded_files: list[tuple[str, bytes]] = []
+    stage2_prompts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "api.sarvam.ai" in url:
+            if request.method == "POST" and url.endswith("/document-intelligence/jobs"):
+                return httpx.Response(200, json={"job_id": "job-pii"})
+            if request.method == "POST" and url.endswith("/document-intelligence/jobs/job-pii/files"):
+                raw_body = request.content
+                uploaded_files.append((request.headers.get("content-type", ""), raw_body))
+                return httpx.Response(200, json={"ok": True})
+            return httpx.Response(200, json={"job_state": "completed", "markdown": "# Timetable"})
+        if "api.groq.com" in url:
+            # Primary Stage 2 provider returns invalid document schema -> OutputGuard triggers fallback!
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"subjects": []})}}]})
+        if "openrouter.ai" in url:
+            body = json.loads(request.content.decode("utf-8"))
+            stage2_prompts.append(str(body["messages"][-1]["content"]))
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": json.dumps(
+                                    {
+                                        "faculty": [
+                                            {
+                                                "name": "Prof. Nair",
+                                                "abbreviation": "PN",
+                                                "confidence": 0.9,
+                                                "evidence": "PN",
+                                            }
+                                        ],
+                                        "subjects": [],
+                                        "relationships": [],
+                                        "page_details": [],
+                                    }
+                                )
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    service = document_ai.get_ai_execution_service()
+    orig_execute = service.execute
+    monkeypatch.setattr(
+        service,
+        "execute",
+        lambda req, **kw: orig_execute(req, **{**kw, "transport_factory": lambda _rec: transport}),
+    )
+    monkeypatch.setattr(
+        document_ai,
+        "_build_provider_for_record",
+        lambda rec, **kw: document_ai.build_provider(rec, **{**kw, "transport": transport}),
+    )
+
+    page_img = np.full((120, 200, 3), 255, dtype=np.uint8)
+    ocr_with_pii = {
+        "source": "pdf_text",
+        "words": [{"text": "alice@example.com", "bbox": [10, 10, 100, 30]}],
+        "layout": {"width": 200, "height": 120},
+    }
+    raw_pdf_secret = b"%PDF-1.4\nalice@example.com secret\n"
+    result = asyncio.run(
+        document_ai.extract_page_entities(
+            page_img,
+            ocr_with_pii,
+            source_document_bytes=raw_pdf_secret,
+        )
+    )
+
+    assert result["faculty"][0]["name"] == "Prof. Nair"
+    # Raw PDF bytes must NEVER be sent to Sarvam when PII was redacted; masked PNG must be sent instead
+    assert len(uploaded_files) == 1
+    assert b"%PDF-1.4" not in uploaded_files[0][1]
+    assert b"page.png" in uploaded_files[0][1]
+    assert b"\x89PNG\r\n\x1a\n" in uploaded_files[0][1]
+    assert stage2_prompts and "alice@example.com" not in stage2_prompts[0]
+    assert "[REDACTED_EMAIL]" in stage2_prompts[0]
+
+    with database_module.database() as conn:
+        logs = conn.execute(
+            """SELECT provider_type, success, fallback_used, pii_redacted_count
+               FROM ai.usage_logs
+               ORDER BY id ASC"""
+        ).fetchall()
+    assert len(logs) == 2
+    assert logs[0]["provider_type"] == "sarvam"
+    assert logs[0]["pii_redacted_count"] >= 1
+    assert logs[1]["provider_type"] == "openrouter"
+    assert logs[1]["success"] is True
+    assert logs[1]["fallback_used"] is True
+
+
+def test_local_ollama_path_extract_cell_texts_and_page_entities_no_cloud_escalation(monkeypatch):
+    from app.ai.services import document_ai
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-local-ollama-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", True)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        ollama_pid = _insert_provider(
+            conn,
+            name="Ollama Local",
+            provider_type="ollama",
+            category="local",
+            base_url="http://localhost:11434",
+            selected_model="minicpm-v4.6:latest",
+            settings_json={"concurrency": 1},
+            zdr_attested=True,
+            no_training_attested=True,
+            is_default=True,
+            priority=10,
+        )
+        _insert_model(
+            conn,
+            provider_id=ollama_pid,
+            model_id="minicpm-v4.6:latest",
+            capabilities={"text": True, "vision": True, "json_output": True},
+            pricing={"is_free": True},
+        )
+        cloud_pid = _insert_provider(
+            conn,
+            name="Groq Secondary",
+            provider_type="groq",
+            category="cloud",
+            base_url="https://api.groq.com/openai/v1",
+            api_key="gsk_should_not_be_called",
+            selected_model="qwen/qwen3.8-27b",
+            settings_json={"is_free_tier": True},
+            zdr_attested=True,
+            no_training_attested=True,
+            priority=50,
+        )
+        _insert_model(
+            conn,
+            provider_id=cloud_pid,
+            model_id="qwen/qwen3.8-27b",
+            capabilities={"text": True, "vision": True, "json_output": True},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+        )
+        conn.execute("UPDATE ai.settings SET config_version = config_version + 1 WHERE id = 1")
+    get_ai_registry().invalidate()
+
+    urls_called: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        urls_called.append(url)
+        assert "localhost:11434/api/chat" in url
+        body = json.loads(request.content.decode("utf-8"))
+        assert body["model"] == "minicpm-v4.6:latest"
+        prompt = body["messages"][0]["content"]
+        if "Analyze the complete original source timetable page" in prompt:
+            content = json.dumps(
+                {
+                    "faculty": [
+                        {
+                            "name": "Dr. Meera",
+                            "abbreviation": "DM",
+                            "confidence": 0.94,
+                            "evidence": "DM - Dr. Meera",
+                        }
+                    ],
+                    "subjects": [],
+                    "relationships": [],
+                    "page_details": [],
+                }
+            )
+        else:
+            content = json.dumps({"cells": [{"id": 0, "text": "CS301"}]})
+        return httpx.Response(
+            200,
+            json={
+                "model": "minicpm-v4.6:latest",
+                "message": {"content": content},
+                "prompt_eval_count": 40,
+                "eval_count": 12,
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    service = document_ai.get_ai_execution_service()
+    orig_execute = service.execute
+    monkeypatch.setattr(
+        service,
+        "execute",
+        lambda req, **kw: orig_execute(req, **{**kw, "transport_factory": lambda _rec: transport}),
+    )
+
+    cell_img = np.full((80, 120, 3), 255, dtype=np.uint8)
+    cv2.putText(cell_img, "CS301", (12, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+    cells = [GridCell(row=0, column=0, rowspan=1, colspan=1, x=0, y=0, width=120, height=80)]
+
+    cell_payload = json.loads(asyncio.run(document_ai.extract_cell_texts(cell_img, cells)))
+    assert cell_payload == {"texts": [{"id": 0, "text": "CS301"}], "visible_ids": [0]}
+
+    page_payload = asyncio.run(
+        document_ai.extract_page_entities(
+            cell_img,
+            {"source": "ocr", "words": [], "layout": {"width": 120, "height": 80}},
+        )
+    )
+    assert page_payload["faculty"][0]["name"] == "Dr. Meera"
+    assert len(urls_called) == 2
+    assert all("api.groq.com" not in url for url in urls_called)
+
+    with database_module.database() as conn:
+        logs = conn.execute(
+            """SELECT task_type, provider_type, is_free, fallback_used, success
+               FROM ai.usage_logs
+               ORDER BY id ASC"""
+        ).fetchall()
+    assert len(logs) == 2
+    assert logs[0]["task_type"] == "table_extraction"
+    assert logs[1]["task_type"] == "document"
+    assert all(row["provider_type"] == "ollama" and row["is_free"] and row["success"] and not row["fallback_used"] for row in logs)
+
+
+def test_legacy_ollama_client_shims_delegate_to_document_ai(monkeypatch):
+    import app.vision.ollama_client as ollama_client
+    from app.ai.services import document_ai
+
+    cell_calls: list[tuple[Any, ...]] = []
+    page_calls: list[tuple[Any, ...]] = []
+
+    async def fake_cell_texts(image, cells, prefilled_texts=None, **_kwargs):
+        cell_calls.append((image, cells, prefilled_texts))
+        return json.dumps({"texts": [{"id": 0, "text": "Delegated"}], "visible_ids": [0]})
+
+    async def fake_page_entities(image, ocr_layout, **_kwargs):
+        page_calls.append((image, ocr_layout))
+        return {"faculty": [{"name": "Delegated Faculty"}], "subjects": [], "relationships": [], "page_details": []}
+
+    monkeypatch.setattr(document_ai, "extract_cell_texts", fake_cell_texts)
+    monkeypatch.setattr(document_ai, "extract_page_entities", fake_page_entities)
+
+    img = np.full((60, 100, 3), 255, dtype=np.uint8)
+    cells = [GridCell(row=0, column=0, rowspan=1, colspan=1, x=0, y=0, width=100, height=60)]
+    cell_res = json.loads(asyncio.run(ollama_client.extract_cell_texts(img, cells, {0: "Pre"})))
+    assert cell_res["texts"][0]["text"] == "Delegated"
+    assert len(cell_calls) == 1
+
+    page_res = asyncio.run(ollama_client.extract_page_entities(img, {"source": "ocr"}))
+    assert page_res["faculty"][0]["name"] == "Delegated Faculty"
+    assert len(page_calls) == 1
+
+    async def failing_page_entities(*_args, **_kwargs):
+        raise ProviderError("boom", failure_kind="unavailable")
+
+    monkeypatch.setattr(document_ai, "extract_page_entities", failing_page_entities)
+    with pytest.raises(ollama_client.OllamaError, match="boom"):
+        asyncio.run(ollama_client.extract_page_entities(img, {"source": "ocr"}))
 
 
 def test_health_endpoints_and_mcp_tool_delegate_to_ai_backend_status(monkeypatch):

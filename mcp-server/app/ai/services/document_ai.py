@@ -31,7 +31,6 @@ from ..core.routing_policy import RouteCandidate
 from ..guardrails.cost_guard import CostGuard
 from ..guardrails.input_guard import InputGuard
 from ..guardrails.model_guard import ModelGuard
-from ..guardrails.output_guard import OutputGuard
 from ..guardrails.privacy_guard import PrivacyGuard
 from ..providers.base import ProviderError, StandardizedRequest
 from ..providers.factory import build_provider
@@ -445,13 +444,20 @@ def _execute_sarvam_composite_pipeline(
             request=sanitized_stage1_req,
         )
 
-        if source_document_bytes:
+        if source_document_bytes and pii_redacted_count == 0:
             parse_bytes = source_document_bytes
             is_pdf_bytes = source_document_bytes.lstrip().startswith(b"%PDF")
             mime_type = "application/pdf" if is_pdf_bytes else "image/png"
             filename = "page.pdf" if is_pdf_bytes else "page.png"
         else:
-            parse_bytes = sanitized_stage1_req.images[0] if sanitized_stage1_req.images else png_bytes
+            has_masked_image = bool(sanitized_stage1_req.images and sanitized_stage1_req.images[0])
+            if pii_redacted_count > 0 and source_document_bytes and not has_masked_image:
+                raise ProviderError(
+                    "Cannot forward unredacted source document bytes after PII redaction.",
+                    failure_kind="privacy_rejected",
+                    provider_type=candidate.provider.provider_type,
+                )
+            parse_bytes = sanitized_stage1_req.images[0] if has_masked_image else png_bytes
             mime_type = "image/png"
             filename = "page.png"
 
@@ -519,7 +525,12 @@ def _execute_sarvam_composite_pipeline(
         estimated_cost_usd=_stage1_estimated_cost(candidate.model),
     )
 
-    evidence = _build_page_evidence(ocr_layout)
+    sanitized_ocr_layout = (
+        sanitized_stage1_req.ocr_layout
+        if isinstance(sanitized_stage1_req.ocr_layout, dict)
+        else ocr_layout
+    )
+    evidence = _build_page_evidence(sanitized_ocr_layout)
     structuring_prompt = (
         "Structure the parsed timetable page Markdown below into strict JSON with keys: "
         "`faculty`, `subjects`, `relationships`, `page_details`.\n"
@@ -536,7 +547,7 @@ def _execute_sarvam_composite_pipeline(
     stage2_req = StandardizedRequest(
         task_type="text",
         prompt=structuring_prompt,
-        ocr_layout=ocr_layout,
+        ocr_layout=sanitized_ocr_layout,
         response_format={
             "type": "json_schema",
             "json_schema": {
@@ -547,24 +558,9 @@ def _execute_sarvam_composite_pipeline(
         },
         max_tokens=2048,
         temperature=0.0,
+        validation_task_type="document",
+        required_capabilities={"text", "json_output"},
     )
-
-    stage2_candidates = get_ai_router().plan_candidates(stage2_req, snapshot=snapshot)
-    if (
-        stage2_candidates
-        and stage2_candidates[0].model is not None
-        and stage2_candidates[0].model.capabilities.get("text") is False
-    ):
-        text_cand = next(
-            (
-                cand
-                for cand in stage2_candidates
-                if cand.model is None or cand.model.capabilities.get("text") is not False
-            ),
-            None,
-        )
-        if text_cand is not None:
-            stage2_req = replace(stage2_req, model_override=text_cand.model_id)
 
     stage2_response = get_ai_execution_service().execute(
         stage2_req,
@@ -572,18 +568,6 @@ def _execute_sarvam_composite_pipeline(
         user_id=user_id,
         request_id=shared_request_id,
     )
-    is_valid, reason = OutputGuard.validate(
-        stage2_response,
-        "document",
-        require_validation=True,
-        expect_json=True,
-    )
-    if not is_valid:
-        raise ProviderError(
-            f"OutputGuard rejected composite document output: {reason}",
-            failure_kind="invalid_response",
-            provider_type=stage2_response.provider_type,
-        )
 
     try:
         parsed = _parse_faculty_response(stage2_response.text)
@@ -755,11 +739,6 @@ def _probe_provider_status(provider: ProviderRecord) -> tuple[bool, list[str]]:
     except Exception:
         return False, []
 
-    conn_res = adapter.test_connection()
-    if not conn_res.ok:
-        return False, []
-
-    installed: list[str] = []
     try:
         if provider.provider_type == "ollama" and hasattr(adapter, "_fetch_tags"):
             with adapter._build_client() as client:
@@ -769,12 +748,12 @@ def _probe_provider_status(provider: ProviderRecord) -> tuple[bool, list[str]]:
                 for item in raw_models
                 if str(item.get("name") or item.get("model") or "").strip()
             ]
-        else:
-            installed = [m.model_id for m in adapter.list_models() if m.model_id]
+            return True, installed
+
+        models = adapter.list_models()
+        return True, [m.model_id for m in models if m.model_id]
     except Exception:
-        if provider.selected_model:
-            installed = [provider.selected_model]
-    return True, installed
+        return False, []
 
 
 async def ai_backend_status() -> dict[str, Any]:

@@ -647,7 +647,7 @@ async def get_timetable(timetable_id: str) -> dict:
     "/timetables/{timetable_id}/extract",
     tags=["Timetables"],
     summary="Extract a saved timetable",
-    description="Runs the saved crop through grid detection and the configured Ollama vision model. Stores an `ai_original` version; manual corrections remain separate.",
+    description="Runs the saved crop through grid detection and the configured AI vision pipeline. Stores an `ai_original` version; manual corrections remain separate.",
 )
 async def extract_timetable(timetable_id: str) -> dict:
     row = _get_timetable_row(timetable_id)

@@ -73,6 +73,8 @@ class StandardizedRequest:
     temperature: float = 0.0
     timeout_seconds: float | None = None
     model_override: str | None = None
+    validation_task_type: TaskType | None = None
+    required_capabilities: set[str] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 

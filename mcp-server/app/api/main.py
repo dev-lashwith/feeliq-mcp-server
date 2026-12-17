@@ -166,8 +166,8 @@ def _image_from_upload(data: bytes):
 @app.get(
     "/api/health",
     tags=["Status"],
-    summary="Check backend and Ollama status",
-    description="Returns Ollama reachability, the configured vision model, and installed model names.",
+    summary="Check backend and AI provider status",
+    description="Returns AI Core configuration, active provider reachability, the configured model, and installed model names.",
 )
 async def health() -> dict:
     return await ai_backend_status()
@@ -232,7 +232,7 @@ async def preview(
     summary="Extract a timetable from an image or PDF",
     description=(
         "Upload an image or PDF as multipart form data. The backend detects the crop and grid, then reads cell text "
-        "with the configured Ollama vision model. The source file is not retained. Optional form fields: `class_name`, "
+        "with the configured AI vision pipeline. The source file is not retained. Optional form fields: `class_name`, "
         "`stream`, and `section`. Returns the table, confidence, and validation warnings."
     ),
 )

@@ -108,7 +108,8 @@ class FallbackManager:
             raise err
 
         pii_mode = _resolve_pii_mode(snapshot, request.task_type)
-        require_output_validation = _resolve_output_validation(snapshot, request.task_type)
+        validation_task = request.validation_task_type or request.task_type
+        require_output_validation = _resolve_output_validation(snapshot, validation_task)
         sleeper = sleep_fn if sleep_fn is not None else time.sleep
 
         total_attempts = 0
@@ -218,7 +219,7 @@ class FallbackManager:
                     response = adapter.infer(effective_request)
                     is_valid, reason = OutputGuard.validate(
                         response,
-                        request.task_type,
+                        validation_task,
                         expected_ids=expected_ids,
                         require_validation=require_output_validation,
                         expect_json=(effective_request.response_format is not None),
