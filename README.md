@@ -2,7 +2,7 @@
 
 **Timetable Analyzer** is a production-ready **Model Context Protocol (MCP)** server and self-service **Developer Studio** platform by **FeelIQ Technologies** for turning academic timetable PDFs and images into structured, queryable, conflict-checked schedules and Excel workbooks.
 
-It detects timetable grids with OpenCV (including tight or pre-cropped screenshots), transcribes cells via a positioned digital-PDF fast path paired with selectable vision OCR (**Ollama** local container, **Groq**, or **OpenRouter**), extracts full header metadata, subjects, faculty legends, and relationships (`full-page-v2`), indexes normalized schedule slots for instant free-faculty, free-room, workload, and clash queries, and runs on **local PostgreSQL 17** with persistent `/data` storage (or optional remote Supabase Storage).
+It detects timetable grids with OpenCV (including tight or pre-cropped screenshots), transcribes cells via a positioned digital-PDF fast path paired with selectable vision OCR (**Ollama** local container, **Groq**, or **OpenRouter**), extracts full header metadata, subjects, faculty legends, and relationships (`full-page-v2`), indexes normalized schedule slots for instant free-faculty, free-room, workload, and clash queries, and runs on **local PostgreSQL 18** with persistent `/data` storage (or optional remote Supabase Storage).
 
 ---
 
@@ -48,7 +48,7 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 
 - **Frontend & Proxy Layer:** Next.js 15 (App Router, `output: "standalone"`), React 19, TypeScript, Tailwind CSS v4, shared `@feeliq/ui` design system, and Node 22 HTTP reverse-proxy entrypoints (`web/server.mjs`, `admin-web/server.mjs`)
 - **API & MCP Server (`mcp-server/app/`):** Python 3.12+, FastAPI, Starlette, official `mcp` SDK (`FastMCP` Streamable HTTP), organized into domain packages (`admin/`, `api/`, `core/`, `documents/`, `mcp/`, `schedules/`, `security/`, `studio/`, `vision/`)
-- **Database:** **PostgreSQL 17** (`postgres:17-alpine` in Docker Compose or external `DATABASE_URL`) via `psycopg[binary,pool]` (`ConnectionPool` tuned with `prepare_threshold=None`)
+- **Database:** **PostgreSQL 18** (`postgres:18-alpine` in Docker Compose or external `DATABASE_URL`) via `psycopg[binary,pool]` (`ConnectionPool` tuned with `prepare_threshold=None`)
 - **Object Storage:** Persistent local storage (`TIMETABLE_STORAGE_DIR` / Docker `timetable-data` volume), with optional **Supabase Storage** (`timetable-files` bucket over `httpx` REST API)
 - **Vision & OCR:** Configurable provider toggle supporting **Ollama** (`minicpm-v4.6:latest`), **Groq** (`qwen/qwen3.8-27b` with proactive TPM pacing & batched JPEG sheets), or **OpenRouter** (`qwen/qwen2.5-vl-72b-instruct`, `nvidia/nemotron-3.5-super-vl:free`, etc., with `reasoning: {enabled: false}` for thinking models), paired with PyMuPDF (`pymupdf`) positioned digital PDF word mapping and optional Tesseract OCR fallback
 - **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for contour/Hough crop detection, perspective rectification, and merged-cell grid reconstruction
@@ -65,7 +65,7 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
   - **Ollama (local / Docker):** `USE_OLLAMA_MODEL=true` (uses the Compose `ollama` container automatically, or run `ollama pull minicpm-v4.6:latest` locally)
   - **Groq:** `USE_GROQ_MODEL=true` + `GROQ_API_KEY=...` (default model `qwen/qwen3.8-27b`)
   - **OpenRouter:** `USE_OPENROUTER_MODEL=true` + `OPENROUTER_API_KEY=...` (vision-capable model such as `qwen/qwen2.5-vl-72b-instruct` or `nvidia/nemotron-3.5-super-vl:free`)
-- **PostgreSQL 17:** Included automatically in `docker-compose.yml` (`postgres:17-alpine` on `127.0.0.1:5432`) for Docker Compose and local `uvicorn`/`pytest` runs.
+- **PostgreSQL 18:** Included automatically in `docker-compose.yml` (`postgres:18-alpine` on `127.0.0.1:5432`) for Docker Compose and local `uvicorn`/`pytest` runs.
 - **Tesseract OCR (optional):** Available on `PATH` for OCR cues on scanned PDFs.
 - **Docker Desktop (recommended):** Runs the complete 6-service stack (`postgres`, `ollama`, `mcp-api`, `admin-api`, `web`, `admin-web`).
 
@@ -86,7 +86,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Edit `mcp-server/.env`:
 1. Set **exactly one** vision provider flag to `true` (`USE_OLLAMA_MODEL`, `USE_GROQ_MODEL`, or `USE_OPENROUTER_MODEL`) and fill its API key/model if using a cloud provider.
 2. Set `ADMIN_BOOTSTRAP_EMAIL` and a unique `ADMIN_BOOTSTRAP_PASSWORD` (minimum 12 characters).
-3. Ensure `DATABASE_URL` points to your running PostgreSQL 17 instance (default `postgresql://postgres:feeliq_local_pg_2026@127.0.0.1:5432/postgres` matches the Docker Compose `postgres` container).
+3. Ensure `DATABASE_URL` points to your running PostgreSQL 18 instance (default `postgresql://postgres:feeliq_local_pg_2026@127.0.0.1:5432/postgres` matches the Docker Compose `postgres` container).
 
 ### 2. Start the MCP API & Developer Studio (`:8000`)
 
@@ -155,7 +155,7 @@ docker compose down
 - `mcp-api` loads the `USE_*` provider toggles from root `.env` via `env_file` so stale shell environment variables cannot override `.env`.
 - `mcp-api` (`:8000`) and `admin-api` (`:8001`) are exposed only on the internal Compose network (`expose`, with `TRUST_PROXY_HEADERS=true`).
 - `web` binds `${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000` (`http://localhost:8000`) and `admin-web` binds `127.0.0.1:${ADMIN_PORT:-8001}:3001` (`http://localhost:8001`). Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `web` on your local network (place behind an HTTPS reverse proxy on untrusted networks, set `TRUST_UPSTREAM_PROXY=true` only when behind that trusted proxy, and keep `admin-web` local).
-- PostgreSQL 17 data persists in `postgres-data`, uploaded PDFs/images/crops persist in `timetable-data` (`/data`), and Ollama weights persist in `ollama-data`.
+- PostgreSQL 18 data persists in `postgres-data` (`/var/lib/postgresql`), uploaded PDFs/images/crops persist in `timetable-data` (`/data`), and Ollama weights persist in `ollama-data`.
 
 ### Inspecting the Local PostgreSQL Database
 
@@ -390,8 +390,8 @@ Settings for Docker Compose are loaded from the root `.env` (see [.env.example](
 | `PDF_RENDER_DPI` | `200` | DPI used when rendering PDF pages to PNG. |
 | `MAX_PDF_PAGES` | `100` | Maximum allowed pages per uploaded PDF. |
 | `TIMETABLE_STORAGE_DIR` | `mcp-server/data` (`/data` in Docker) | Root directory for stored PDFs, rendered page PNGs, and timetable crops when using local storage. |
-| `POSTGRES_DB` / `POSTGRES_PORT` / `POSTGRES_PASSWORD` | `postgres` / `5432` / `feeliq_local_pg_2026` | Local Docker PostgreSQL 17 container settings. |
-| `DATABASE_URL` | Required (`postgresql://...`) | PostgreSQL 17 connection string (`@postgres:5432/postgres` in Docker; `@127.0.0.1:5432/postgres` locally). Enables `psycopg_pool.ConnectionPool`. |
+| `POSTGRES_DB` / `POSTGRES_PORT` / `POSTGRES_PASSWORD` | `postgres` / `5432` / `feeliq_local_pg_2026` | Local Docker PostgreSQL 18 container settings. |
+| `DATABASE_URL` | Required (`postgresql://...`) | PostgreSQL 18 connection string (`@postgres:5432/postgres` in Docker; `@127.0.0.1:5432/postgres` locally). Enables `psycopg_pool.ConnectionPool`. |
 | `DB_POOL_MIN` / `DB_POOL_MAX` | `1` / `10` | Minimum and maximum PostgreSQL connection pool size. |
 | `SUPABASE_URL` / `SUPABASE_SECRET_KEY` / `SUPABASE_STORAGE_BUCKET` | unset / `timetable-files` | Optional remote Supabase Storage bucket instead of local disk storage. |
 | `ADMIN_BOOTSTRAP_EMAIL` | unset | Initial administrator email for the Admin Console (`:8001`). |
@@ -401,9 +401,9 @@ Upload limits enforced by the server: **20 MB** max upload size and **40 megapix
 
 ---
 
-## Persistence, PostgreSQL 17 & Migrations
+## Persistence, PostgreSQL 18 & Migrations
 
-`initialize_database()` connects over `psycopg_pool` to `DATABASE_URL` (PostgreSQL 17) and automatically applies ordered SQL migrations in `mcp-server/migrations/postgres/` (tracked in `public.schema_migrations`):
+`initialize_database()` connects over `psycopg_pool` to `DATABASE_URL` (PostgreSQL 18) and automatically applies ordered SQL migrations in `mcp-server/migrations/postgres/` (tracked in `public.schema_migrations`):
 
 1. `0001_feeliq_studio_platform.sql` — creates isolated application schemas (`core`, `schedule`, `access`, `telemetry`, `platform`), extensions (`pgcrypto`, `citext`, `pg_trgm`, `btree_gist`), GiST/GIN indexes, and server-role RLS policies:
    - **`core`:** `documents`, `pages`, `timetables`, `timetable_versions`, `page_extractions`, `verification_log`

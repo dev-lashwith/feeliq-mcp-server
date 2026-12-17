@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Migrates ONLY application data and leaves out Ollama model weights and container images:
-      - PostgreSQL 17 database (`postgres` service: all schemas, tables, rows, and `public.schema_migrations`)
+      - PostgreSQL 18 database (`postgres` service: all schemas, tables, rows, and `public.schema_migrations`)
       - Uploaded PDFs, rendered page PNGs, and crops (`timetable-data` volume mounted at `/data`)
 
     On import, `postgres` is restored BEFORE starting `mcp-api` / `admin-api` so `public.schema_migrations`
