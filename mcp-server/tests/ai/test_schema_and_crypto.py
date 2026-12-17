@@ -29,6 +29,7 @@ def test_master_config_switches_and_legacy_preservation(monkeypatch):
         ):
             assert hasattr(config_module, attr)
 
+        monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
         monkeypatch.delenv("LOCAL_MODELS", raising=False)
         monkeypatch.delenv("CLOUD_MODELS", raising=False)
         monkeypatch.setenv("USE_GROQ_MODEL", "false")
