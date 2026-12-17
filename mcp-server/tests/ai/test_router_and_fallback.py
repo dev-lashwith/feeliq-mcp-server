@@ -952,3 +952,215 @@ def test_output_guard_rejection_triggers_retry_and_fallback(monkeypatch):
         assert len(failures) == 2
         assert all(row["failure_kind"] == "invalid_response" for row in failures)
 
+
+def test_embedding_skips_openrouter_meta_routers_and_honors_disabled_rows(monkeypatch):
+    from app.ai.core.router import AIRouter
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-embedding-meta-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", True)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        ollama_id = _insert_provider(
+            conn,
+            name="Ollama Local",
+            provider_type="ollama",
+            category="local",
+            base_url="http://localhost:11434",
+            selected_model="nomic-embed-text",
+            priority=10,
+        )
+        or_id = _insert_provider(
+            conn,
+            name="OpenRouter",
+            provider_type="openrouter",
+            category="cloud",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="sk-or-v1-embed-test",
+            settings_json={"zdr_required": True, "data_collection": "deny"},
+            priority=30,
+        )
+        _insert_model(
+            conn,
+            provider_id=ollama_id,
+            model_id="nomic-embed-text",
+            capabilities={"text": False, "embeddings": True},
+        )
+        # Synced openrouter/free and openrouter/auto without embeddings capability
+        _insert_model(
+            conn,
+            provider_id=or_id,
+            model_id="openrouter/free",
+            capabilities={"text": True, "vision": False, "embeddings": False},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+            is_enabled=True,
+        )
+        _insert_model(
+            conn,
+            provider_id=or_id,
+            model_id="openrouter/auto",
+            capabilities={"text": True, "vision": False, "embeddings": False},
+            pricing={"is_free": False},
+            zdr_eligible=True,
+            is_enabled=True,
+        )
+        conn.execute(
+            """UPDATE ai.routing_profiles
+               SET allow_paid_fallback = TRUE,
+                   updated_by = 'test'
+               WHERE task_type = 'embedding'"""
+        )
+        bump_config_version(conn, actor="test", summary="embedding meta-router exclusion")
+
+    get_ai_registry().invalidate()
+    router = AIRouter()
+    emb_req = StandardizedRequest(task_type="embedding", prompt="timetable chunk")
+
+    # Local + cloud enabled: only Ollama embedding model is eligible; openrouter/free & auto are skipped
+    cands = router.plan_candidates(emb_req)
+    assert [(c.provider.id, c.model_id) for c in cands] == [(ollama_id, "nomic-embed-text")]
+
+    # Cloud-only for embedding: neither openrouter/free nor openrouter/auto should be emitted
+    assert router.plan_candidates(emb_req, category_lock="cloud_only") == []
+
+    # Also verify unsynced openrouter/free + openrouter/auto are skipped for embedding
+    with database_module.database() as conn:
+        conn.execute("DELETE FROM ai.models WHERE provider_id = %s::uuid", (or_id,))
+        bump_config_version(conn, actor="test", summary="unsynced openrouter embedding check")
+    get_ai_registry().invalidate()
+    assert router.plan_candidates(emb_req, category_lock="cloud_only") == []
+
+    # Explicit is_enabled=False on openrouter/free row must be honored for chat/text tasks too
+    with database_module.database() as conn:
+        _insert_model(
+            conn,
+            provider_id=or_id,
+            model_id="openrouter/free",
+            capabilities={"text": True, "vision": True},
+            pricing={"is_free": True},
+            zdr_eligible=True,
+            is_enabled=False,
+        )
+        bump_config_version(conn, actor="test", summary="disable openrouter/free row")
+    get_ai_registry().invalidate()
+    text_cands = router.plan_candidates(
+        StandardizedRequest(task_type="text", prompt="hi"),
+        category_lock="cloud_only",
+    )
+    assert all(c.model_id != "openrouter/free" for c in text_cands)
+
+
+def test_model_override_targets_only_owning_provider_and_respects_allow_paid_fallback(monkeypatch):
+    from app.ai.core.router import AIRouter
+
+    monkeypatch.setattr(config_module, "AI_ENCRYPTION_KEY", "test-model-override-key")
+    monkeypatch.setattr(config_module, "LOCAL_MODELS", True)
+    monkeypatch.setattr(config_module, "CLOUD_MODELS", True)
+
+    with database_module.database() as conn:
+        _clear_ai_tables(conn)
+        ollama_id = _insert_provider(
+            conn,
+            name="Ollama Local",
+            provider_type="ollama",
+            category="local",
+            base_url="http://localhost:11434",
+            selected_model="minicpm-v4.6:latest",
+            priority=10,
+        )
+        groq_id = _insert_provider(
+            conn,
+            name="Groq Attested",
+            provider_type="groq",
+            category="cloud",
+            base_url="https://api.groq.com/openai/v1",
+            api_key="gsk_test_override",
+            selected_model="llama-3.3-70b-versatile",
+            zdr_attested=True,
+            no_training_attested=True,
+            priority=20,
+        )
+        openai_id = _insert_provider(
+            conn,
+            name="OpenAI Attested",
+            provider_type="openai",
+            category="cloud",
+            base_url="https://api.openai.com/v1",
+            api_key="sk-proj-test-override",
+            selected_model="gpt-4o",
+            zdr_attested=True,
+            no_training_attested=True,
+            priority=30,
+        )
+        _insert_provider(
+            conn,
+            name="OpenRouter",
+            provider_type="openrouter",
+            category="cloud",
+            base_url="https://openrouter.ai/api/v1",
+            api_key="sk-or-v1-test-override",
+            settings_json={"zdr_required": True, "data_collection": "deny"},
+            priority=40,
+        )
+        _insert_model(
+            conn,
+            provider_id=ollama_id,
+            model_id="minicpm-v4.6:latest",
+            capabilities={"text": True, "vision": True, "json_output": True},
+        )
+        _insert_model(
+            conn,
+            provider_id=groq_id,
+            model_id="llama-3.3-70b-versatile",
+            capabilities={"text": True, "json_output": True},
+            pricing={"is_free": True},
+        )
+        _insert_model(
+            conn,
+            provider_id=openai_id,
+            model_id="gpt-4o",
+            capabilities={"text": True, "vision": True, "json_output": True},
+            pricing={"prompt_per_1m": 2.5, "completion_per_1m": 10.0, "is_free": False},
+        )
+        bump_config_version(conn, actor="test", summary="model_override ownership test")
+
+    get_ai_registry().invalidate()
+    router = AIRouter()
+
+    # Known free model_override targets ONLY owning provider (Groq), never Ollama/OpenAI/OpenRouter
+    groq_only = router.plan_candidates(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Summarize",
+            model_override="llama-3.3-70b-versatile",
+        )
+    )
+    assert [(c.provider.id, c.model_id) for c in groq_only] == [
+        (groq_id, "llama-3.3-70b-versatile")
+    ]
+
+    # Paid model_override must still respect allow_paid_fallback=False
+    blocked_paid = router.plan_candidates(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Summarize",
+            model_override="gpt-4o",
+        )
+    )
+    assert blocked_paid == []
+
+    # Paid model_override with allow_paid_fallback=True targets ONLY owning provider (OpenAI)
+    allowed_paid = router.plan_candidates(
+        StandardizedRequest(
+            task_type="text",
+            prompt="Summarize",
+            model_override="gpt-4o",
+        ),
+        allow_paid_fallback=True,
+    )
+    assert [(c.provider.id, c.model_id, c.is_free_tier) for c in allowed_paid] == [
+        (openai_id, "gpt-4o", False)
+    ]
+

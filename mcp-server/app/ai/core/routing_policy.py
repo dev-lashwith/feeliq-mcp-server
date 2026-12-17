@@ -165,6 +165,28 @@ def _select_standard_provider_models(
     return selected
 
 
+def _meta_router_row_eligible(
+    row: ModelRecord | None,
+    request: StandardizedRequest,
+    hard_caps: set[str],
+) -> tuple[bool, ModelRecord | None]:
+    """Check whether an OpenRouter virtual meta-router (`openrouter/free`, `openrouter/auto`) is eligible."""
+    if request.task_type == "embedding" or "embeddings" in hard_caps:
+        return False, None
+    if row is None:
+        return True, None
+    if not row.is_enabled or row.zdr_eligible is False:
+        return False, None
+    if row.capabilities.get("embeddings") is True and row.capabilities.get("text") is False:
+        return False, None
+    if CapabilityManager.model_supports_capabilities(row, hard_caps):
+        return True, row
+    # OpenRouter `/models` may omit vision/ocr flags on virtual meta-router entries.
+    if hard_caps <= {"vision", "ocr"}:
+        return True, None
+    return False, None
+
+
 def _select_openrouter_models(
     provider: ProviderRecord,
     provider_models: list[ModelRecord],
@@ -207,23 +229,15 @@ def _select_openrouter_models(
 
     free_row = by_model_id.get("openrouter/free")
     if "openrouter/free" not in seen_model_ids:
-        if free_row is None or (free_row.is_enabled and free_row.zdr_eligible is not False):
-            usable_free_row = (
-                free_row
-                if free_row is not None and CapabilityManager.model_supports_capabilities(free_row, hard_caps)
-                else None
-            )
+        ok_free, usable_free_row = _meta_router_row_eligible(free_row, request, hard_caps)
+        if ok_free:
             selected.append((usable_free_row, "openrouter/free", False))
             seen_model_ids.add("openrouter/free")
 
     if allow_paid_fallback and "openrouter/auto" not in seen_model_ids:
         auto_row = by_model_id.get("openrouter/auto")
-        if auto_row is None or (auto_row.is_enabled and auto_row.zdr_eligible is not False):
-            usable_auto_row = (
-                auto_row
-                if auto_row is not None and CapabilityManager.model_supports_capabilities(auto_row, hard_caps)
-                else None
-            )
+        ok_auto, usable_auto_row = _meta_router_row_eligible(auto_row, request, hard_caps)
+        if ok_auto:
             selected.append((usable_auto_row, "openrouter/auto", True))
             seen_model_ids.add("openrouter/auto")
 
@@ -251,6 +265,20 @@ def build_route_candidates(
 
     candidates_with_sort_meta: list[tuple[tuple[int, int, float, int, str], RouteCandidate]] = []
 
+    override_model_id = (request.model_override or "").strip()
+    active_provider_ids = {
+        p.id for p in snapshot.providers if p.is_active and p.status != "disabled"
+    }
+    override_owner_ids = (
+        {
+            m.provider_id
+            for m in snapshot.models
+            if m.model_id == override_model_id and m.provider_id in active_provider_ids
+        }
+        if override_model_id
+        else set()
+    )
+
     for provider in snapshot.providers:
         if provider.category == "local" and not core_config.LOCAL_MODELS:
             continue
@@ -261,6 +289,8 @@ def build_route_candidates(
         if effective_lock == "cloud_only" and provider.category != "cloud":
             continue
         if not provider.is_active or provider.status == "disabled":
+            continue
+        if override_owner_ids and provider.id not in override_owner_ids:
             continue
 
         provider_models = snapshot.models_by_provider.get(provider.id, [])
@@ -290,7 +320,7 @@ def build_route_candidates(
             if not model_id:
                 continue
             is_free_tier = _is_free_candidate(provider, model_rec, model_id)
-            if not is_free_tier and not paid_allowed and not request.model_override:
+            if not is_free_tier and not paid_allowed:
                 continue
 
             item_hard_caps = CapabilityManager.hard_capabilities(request, model_rec)
