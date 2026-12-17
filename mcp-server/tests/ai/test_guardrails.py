@@ -599,6 +599,129 @@ def test_privacy_guard_hybrid_redaction_and_opencv_bbox_masking_without_mutating
     assert tuple(decoded_only[15, 25]) == (255, 255, 255)
 
 
+def test_privacy_guard_redacts_nested_words_inside_lines_and_masks_word_bbox():
+    from app.ai.guardrails import PrivacyGuard
+
+    cloud_prov = _make_provider(
+        provider_type="openrouter",
+        category="cloud",
+        settings_json={"zdr_required": True, "data_collection": "deny"},
+    )
+    img = np.full((100, 200, 3), 255, dtype=np.uint8)
+    ocr_layout = {
+        "lines": [
+            {
+                "text": "Prof. Rao alice@example.edu",
+                "bbox": [10, 10, 190, 35],
+                "words": [
+                    {"text": "Prof.", "bbox": [10, 10, 45, 35]},
+                    {"text": "Rao", "bbox": [50, 10, 80, 35]},
+                    {"text": "alice@example.edu", "bbox": [85, 10, 190, 35]},
+                ],
+            }
+        ]
+    }
+    req = StandardizedRequest(
+        task_type="document",
+        prompt="Extract legend",
+        image_arrays=[img],
+        ocr_layout=ocr_layout,
+    )
+
+    sanitized, count = PrivacyGuard.sanitize_for_provider(req, cloud_prov, "redact_sensitive")
+    assert count >= 1
+    assert sanitized.ocr_layout is not None
+    nested_words = sanitized.ocr_layout["lines"][0]["words"]
+    assert nested_words[0]["text"] == "Prof."
+    assert nested_words[1]["text"] == "Rao"
+    assert nested_words[2]["text"] == "[REDACTED_EMAIL]"
+    assert "[REDACTED_EMAIL]" in sanitized.ocr_layout["lines"][0]["text"]
+
+    assert sanitized.image_arrays is not None
+    masked = sanitized.image_arrays[0]
+    assert tuple(masked[20, 25]) == (255, 255, 255)  # Prof. stays unmasked
+    assert tuple(masked[20, 65]) == (255, 255, 255)  # Rao stays unmasked
+    assert tuple(masked[20, 130]) == (0, 0, 0)  # alice@example.edu word bbox masked
+
+
+def test_privacy_guard_multipage_bbox_filtering_for_1_based_pages_and_0_based_page():
+    from app.ai.guardrails import PrivacyGuard
+
+    cloud_prov = _make_provider(
+        provider_type="openrouter",
+        category="cloud",
+        settings_json={"zdr_required": True, "data_collection": "deny"},
+    )
+    page0 = np.full((100, 100, 3), 255, dtype=np.uint8)
+    page1 = np.full((100, 100, 3), 255, dtype=np.uint8)
+
+    # 1) Nested `pages` with 1-based `page_number` (1 and 2)
+    ocr_1_based_pages = {
+        "pages": [
+            {
+                "page_number": 1,
+                "words": [{"text": "p1@example.com", "bbox": [10, 10, 40, 40]}],
+            },
+            {
+                "page_number": 2,
+                "words": [{"text": "p2@example.com", "bbox": [60, 60, 90, 90]}],
+            },
+        ]
+    }
+    req_1 = StandardizedRequest(
+        task_type="document",
+        prompt="Parse both pages",
+        image_arrays=[page0, page1],
+        ocr_layout=ocr_1_based_pages,
+    )
+    sanitized_1, _ = PrivacyGuard.sanitize_for_provider(req_1, cloud_prov, "redact_sensitive")
+    assert sanitized_1.image_arrays is not None
+    assert tuple(sanitized_1.image_arrays[0][25, 25]) == (0, 0, 0)  # page 1 PII masked on image 0
+    assert tuple(sanitized_1.image_arrays[0][75, 75]) == (255, 255, 255)  # page 2 PII NOT masked on image 0
+    assert tuple(sanitized_1.image_arrays[1][75, 75]) == (0, 0, 0)  # page 2 PII masked on image 1
+    assert tuple(sanitized_1.image_arrays[1][25, 25]) == (255, 255, 255)  # page 1 PII NOT masked on image 1
+
+    # 2) Flat `words` with 0-based `page` (0 and 1)
+    ocr_0_based_flat = {
+        "words": [
+            {"text": "p0@example.com", "page": 0, "bbox": [10, 10, 40, 40]},
+            {"text": "p1@example.com", "page": 1, "bbox": [60, 60, 90, 90]},
+        ]
+    }
+    req_0 = StandardizedRequest(
+        task_type="document",
+        prompt="Parse both pages",
+        image_arrays=[page0, page1],
+        ocr_layout=ocr_0_based_flat,
+    )
+    sanitized_0, _ = PrivacyGuard.sanitize_for_provider(req_0, cloud_prov, "redact_sensitive")
+    assert sanitized_0.image_arrays is not None
+    assert tuple(sanitized_0.image_arrays[0][25, 25]) == (0, 0, 0)
+    assert tuple(sanitized_0.image_arrays[0][75, 75]) == (255, 255, 255)
+    assert tuple(sanitized_0.image_arrays[1][75, 75]) == (0, 0, 0)
+    assert tuple(sanitized_0.image_arrays[1][25, 25]) == (255, 255, 255)
+
+    # 3) Flat `words` with 1-based `page` (1 and 2)
+    ocr_1_based_flat = {
+        "words": [
+            {"text": "p1@example.com", "page": 1, "bbox": [10, 10, 40, 40]},
+            {"text": "p2@example.com", "page": 2, "bbox": [60, 60, 90, 90]},
+        ]
+    }
+    req_1_flat = StandardizedRequest(
+        task_type="document",
+        prompt="Parse both pages",
+        image_arrays=[page0, page1],
+        ocr_layout=ocr_1_based_flat,
+    )
+    sanitized_1_flat, _ = PrivacyGuard.sanitize_for_provider(req_1_flat, cloud_prov, "redact_sensitive")
+    assert sanitized_1_flat.image_arrays is not None
+    assert tuple(sanitized_1_flat.image_arrays[0][25, 25]) == (0, 0, 0)
+    assert tuple(sanitized_1_flat.image_arrays[0][75, 75]) == (255, 255, 255)
+    assert tuple(sanitized_1_flat.image_arrays[1][75, 75]) == (0, 0, 0)
+    assert tuple(sanitized_1_flat.image_arrays[1][25, 25]) == (255, 255, 255)
+
+
 # ---------------------------------------------------------------------------
 # CostGuard tests
 # ---------------------------------------------------------------------------

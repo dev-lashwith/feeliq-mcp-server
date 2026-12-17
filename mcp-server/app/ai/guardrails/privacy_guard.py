@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import re
 from typing import Any, Literal
 
@@ -245,66 +245,259 @@ def _to_pixel_rect(
     return px0, py0, px1, py1
 
 
-def _collect_pii_boxes_and_redact_ocr(obj: Any, count_box: list[int], pii_entries: list[dict[str, Any]]) -> Any:
-    """Deep-redact OCR structures while collecting original entries whose text contained PII."""
+@dataclass(slots=True)
+class _PageContext:
+    explicit_page: int | None = None
+    from_page_number: bool = False
+    implicit_page_idx: int | None = None
+
+
+@dataclass(slots=True)
+class _CollectedPiiBox:
+    entry: dict[str, Any]
+    page_ctx: _PageContext
+
+
+def _extract_int_field(mapping: dict[str, Any], key: str) -> int | None:
+    raw = mapping.get(key)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    return raw
+
+
+def _child_page_context(
+    node: dict[str, Any],
+    parent_ctx: _PageContext,
+    observed_page_values: set[int],
+    *,
+    implicit_page_idx: int | None = None,
+) -> _PageContext:
+    page_num = _extract_int_field(node, "page_number")
+    page_val = _extract_int_field(node, "page")
+    if page_val is not None:
+        observed_page_values.add(page_val)
+    if page_num is not None:
+        return _PageContext(
+            explicit_page=page_num,
+            from_page_number=True,
+            implicit_page_idx=implicit_page_idx if implicit_page_idx is not None else parent_ctx.implicit_page_idx,
+        )
+    if page_val is not None:
+        return _PageContext(
+            explicit_page=page_val,
+            from_page_number=False,
+            implicit_page_idx=implicit_page_idx if implicit_page_idx is not None else parent_ctx.implicit_page_idx,
+        )
+    if implicit_page_idx is not None:
+        return _PageContext(
+            explicit_page=None,
+            from_page_number=False,
+            implicit_page_idx=implicit_page_idx,
+        )
+    return parent_ctx
+
+
+def _redact_dict_remaining_keys(
+    mapping: dict[str, Any],
+    *,
+    skip_keys: set[str],
+    count_box: list[int],
+    pii_boxes: list[_CollectedPiiBox],
+    page_ctx: _PageContext,
+    observed_page_values: set[int],
+) -> dict[str, Any]:
+    copied: dict[str, Any] = {}
+    for key, val in mapping.items():
+        if key in skip_keys:
+            continue
+        copied[key] = _collect_pii_boxes_and_redact_ocr(
+            val,
+            count_box,
+            pii_boxes,
+            page_ctx=page_ctx,
+            observed_page_values=observed_page_values,
+        )
+    return copied
+
+
+def _collect_pii_boxes_and_redact_ocr(
+    obj: Any,
+    count_box: list[int],
+    pii_boxes: list[_CollectedPiiBox],
+    *,
+    page_ctx: _PageContext | None = None,
+    observed_page_values: set[int] | None = None,
+) -> Any:
+    """Deep-redact OCR structures while collecting PII bbox entries with page context."""
+    active_ctx = page_ctx or _PageContext()
+    seen_pages = observed_page_values if observed_page_values is not None else set()
+
     if isinstance(obj, str):
         redacted, n = _redact_text(obj)
         count_box[0] += n
         return redacted
 
     if isinstance(obj, list):
-        return [_collect_pii_boxes_and_redact_ocr(item, count_box, pii_entries) for item in obj]
+        return [
+            _collect_pii_boxes_and_redact_ocr(
+                item,
+                count_box,
+                pii_boxes,
+                page_ctx=active_ctx,
+                observed_page_values=seen_pages,
+            )
+            for item in obj
+        ]
 
     if isinstance(obj, dict):
+        node_ctx = _child_page_context(obj, active_ctx, seen_pages)
         result: dict[str, Any] = {}
         words = obj.get("words")
         multiword_flags = _find_multiword_pii_indices(words) if isinstance(words, list) else set()
 
         for key, value in obj.items():
-            if key == "words" and isinstance(value, list):
+            if key == "pages" and isinstance(value, list):
+                new_pages: list[Any] = []
+                for p_idx, page_item in enumerate(value):
+                    if isinstance(page_item, dict):
+                        p_ctx = _child_page_context(
+                            page_item,
+                            node_ctx,
+                            seen_pages,
+                            implicit_page_idx=p_idx,
+                        )
+                        new_pages.append(
+                            _collect_pii_boxes_and_redact_ocr(
+                                page_item,
+                                count_box,
+                                pii_boxes,
+                                page_ctx=p_ctx,
+                                observed_page_values=seen_pages,
+                            )
+                        )
+                    else:
+                        new_pages.append(
+                            _collect_pii_boxes_and_redact_ocr(
+                                page_item,
+                                count_box,
+                                pii_boxes,
+                                page_ctx=_PageContext(implicit_page_idx=p_idx),
+                                observed_page_values=seen_pages,
+                            )
+                        )
+                result[key] = new_pages
+            elif key == "words" and isinstance(value, list):
                 new_words: list[Any] = []
                 for idx, word_item in enumerate(value):
                     if isinstance(word_item, dict):
-                        orig_text = str(word_item.get("text") or "")
-                        redacted_text, n = _redact_text(orig_text)
-                        if n > 0 or idx in multiword_flags:
-                            pii_entries.append(word_item)
-                            if n == 0 and idx in multiword_flags:
-                                redacted_text = "[REDACTED_ID]"
-                                count_box[0] += 1
-                            else:
-                                count_box[0] += n
-                        copied_word = copy.deepcopy(word_item)
-                        copied_word["text"] = redacted_text
+                        word_ctx = _child_page_context(word_item, node_ctx, seen_pages)
+                        copied_word = _redact_dict_remaining_keys(
+                            word_item,
+                            skip_keys={"text"},
+                            count_box=count_box,
+                            pii_boxes=pii_boxes,
+                            page_ctx=word_ctx,
+                            observed_page_values=seen_pages,
+                        )
+                        if "text" in word_item:
+                            orig_text = str(word_item.get("text") or "")
+                            redacted_text, n = _redact_text(orig_text)
+                            if n > 0 or idx in multiword_flags:
+                                pii_boxes.append(_CollectedPiiBox(entry=word_item, page_ctx=word_ctx))
+                                if n == 0 and idx in multiword_flags:
+                                    redacted_text = "[REDACTED_ID]"
+                                    count_box[0] += 1
+                                else:
+                                    count_box[0] += n
+                            copied_word["text"] = redacted_text
                         new_words.append(copied_word)
                     else:
-                        new_words.append(_collect_pii_boxes_and_redact_ocr(word_item, count_box, pii_entries))
+                        new_words.append(
+                            _collect_pii_boxes_and_redact_ocr(
+                                word_item,
+                                count_box,
+                                pii_boxes,
+                                page_ctx=node_ctx,
+                                observed_page_values=seen_pages,
+                            )
+                        )
                 result[key] = new_words
             elif key == "lines" and isinstance(value, list):
                 new_lines: list[Any] = []
                 for line_item in value:
                     if isinstance(line_item, dict):
-                        orig_text = str(line_item.get("text") or "")
-                        redacted_text, n = _redact_text(orig_text)
-                        if n > 0:
-                            pii_entries.append(line_item)
-                            count_box[0] += n
-                        copied_line = copy.deepcopy(line_item)
-                        copied_line["text"] = redacted_text
+                        line_ctx = _child_page_context(line_item, node_ctx, seen_pages)
+                        nested_boxes: list[_CollectedPiiBox] = []
+                        line_had_text_pii = _contains_pii(str(line_item.get("text") or ""))
+                        copied_line = _collect_pii_boxes_and_redact_ocr(
+                            line_item,
+                            count_box,
+                            nested_boxes,
+                            page_ctx=line_ctx,
+                            observed_page_values=seen_pages,
+                        )
+                        has_nested_bbox = any(
+                            _extract_raw_bbox(box.entry) is not None for box in nested_boxes
+                        )
+                        pii_boxes.extend(nested_boxes)
+                        if line_had_text_pii and not has_nested_bbox:
+                            pii_boxes.append(_CollectedPiiBox(entry=line_item, page_ctx=line_ctx))
                         new_lines.append(copied_line)
                     else:
-                        new_lines.append(_collect_pii_boxes_and_redact_ocr(line_item, count_box, pii_entries))
+                        new_lines.append(
+                            _collect_pii_boxes_and_redact_ocr(
+                                line_item,
+                                count_box,
+                                pii_boxes,
+                                page_ctx=node_ctx,
+                                observed_page_values=seen_pages,
+                            )
+                        )
                 result[key] = new_lines
             else:
-                result[key] = _collect_pii_boxes_and_redact_ocr(value, count_box, pii_entries)
+                result[key] = _collect_pii_boxes_and_redact_ocr(
+                    value,
+                    count_box,
+                    pii_boxes,
+                    page_ctx=node_ctx,
+                    observed_page_values=seen_pages,
+                )
         return result
 
     return copy.deepcopy(obj)
 
 
+def _resolve_entry_pages(
+    pii_boxes: list[_CollectedPiiBox],
+    observed_page_values: set[int],
+    total_pages: int,
+) -> list[tuple[dict[str, Any], int | None]]:
+    """Resolve collected boxes to 0-based image indices, handling 0-based and 1-based page tags."""
+    uses_one_based_page = (
+        bool(observed_page_values)
+        and (0 not in observed_page_values)
+        and all(1 <= p <= total_pages for p in observed_page_values)
+    )
+    resolved: list[tuple[dict[str, Any], int | None]] = []
+    for box in pii_boxes:
+        ctx = box.page_ctx
+        if ctx.explicit_page is not None:
+            page_idx = (
+                ctx.explicit_page - 1
+                if (ctx.from_page_number or uses_one_based_page)
+                else ctx.explicit_page
+            )
+        elif ctx.implicit_page_idx is not None:
+            page_idx = ctx.implicit_page_idx
+        else:
+            page_idx = None
+        resolved.append((box.entry, page_idx))
+    return resolved
+
+
 def _draw_opaque_masks(
     image: np.ndarray,
-    entries: list[dict[str, Any]],
+    entries: list[tuple[dict[str, Any], int | None]],
     *,
     page_index: int,
     total_pages: int,
@@ -314,9 +507,8 @@ def _draw_opaque_masks(
     fill_color: Any = 0 if masked.ndim == 2 else (0, 0, 0)
     did_mask = False
 
-    for entry in entries:
-        entry_page = entry.get("page")
-        if total_pages > 1 and isinstance(entry_page, int) and entry_page != page_index:
+    for entry, resolved_page in entries:
+        if total_pages > 1 and resolved_page is not None and resolved_page != page_index:
             continue
         rect = _to_pixel_rect(entry, width, height)
         if rect is None:
@@ -427,9 +619,15 @@ class PrivacyGuard:
         redacted_prompt, n_prompt = _redact_text(request.prompt)
         redacted_sys, n_sys = _redact_text(request.system_prompt)
         ocr_count_box = [0]
-        pii_entries: list[dict[str, Any]] = []
+        pii_boxes: list[_CollectedPiiBox] = []
+        observed_page_values: set[int] = set()
         redacted_ocr = (
-            _collect_pii_boxes_and_redact_ocr(request.ocr_layout, ocr_count_box, pii_entries)
+            _collect_pii_boxes_and_redact_ocr(
+                request.ocr_layout,
+                ocr_count_box,
+                pii_boxes,
+                observed_page_values=observed_page_values,
+            )
             if request.ocr_layout is not None
             else None
         )
@@ -440,15 +638,20 @@ class PrivacyGuard:
         )
         new_images = list(request.images)
 
-        if pii_entries:
+        if pii_boxes:
             if new_image_arrays is not None:
+                resolved_entries = _resolve_entry_pages(
+                    pii_boxes,
+                    observed_page_values,
+                    len(new_image_arrays),
+                )
                 masked_arrays: list[Any] = []
                 any_masked = False
                 for idx, arr in enumerate(new_image_arrays):
                     if isinstance(arr, np.ndarray):
                         masked, did_mask = _draw_opaque_masks(
                             arr,
-                            pii_entries,
+                            resolved_entries,
                             page_index=idx,
                             total_pages=len(new_image_arrays),
                         )
@@ -466,6 +669,11 @@ class PrivacyGuard:
                         )
                     ]
             elif new_images:
+                resolved_entries = _resolve_entry_pages(
+                    pii_boxes,
+                    observed_page_values,
+                    len(new_images),
+                )
                 masked_bytes: list[bytes] = []
                 for idx, raw_bytes in enumerate(new_images):
                     buf = np.frombuffer(raw_bytes, dtype=np.uint8)
@@ -475,7 +683,7 @@ class PrivacyGuard:
                         continue
                     masked, did_mask = _draw_opaque_masks(
                         decoded,
-                        pii_entries,
+                        resolved_entries,
                         page_index=idx,
                         total_pages=len(new_images),
                     )
