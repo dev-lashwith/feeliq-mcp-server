@@ -6,20 +6,16 @@ from fastapi.testclient import TestClient
 import pymupdf
 import pytest
 
-import app.database as database_module
-import app.document_api as document_api
-from app.main import app
+import app.documents.document_api as document_api
+from app.api.main import app
 
 
 @pytest.fixture
 def isolated_store(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
     monkeypatch.setattr(
-        "app.main.authenticate_mcp_key",
+        "app.api.main.authenticate_mcp_key",
         lambda _key: {"key_id": None, "user_id": None, "scope": "approve", "rate_limit_per_min": 100},
     )
 
@@ -81,7 +77,7 @@ def test_streamable_http_exposes_tools_and_reuses_saved_document_pipeline(isolat
         assert {"upload_pdf", "extract_timetable", "analyze_faculty_table", "approve_timetable"} <= tool_names
 
         pdf_data = base64.b64encode(make_pdf()).decode("ascii")
-        with patch("app.document_api.extract_table_from_crop", new_callable=AsyncMock) as extraction:
+        with patch("app.documents.document_api.extract_table_from_crop", new_callable=AsyncMock) as extraction:
             extraction.return_value = ({
                 "row_count": 1,
                 "column_count": 1,
@@ -124,3 +120,39 @@ def test_streamable_http_exposes_tools_and_reuses_saved_document_pipeline(isolat
         }, session_id)
         snapshot = json.loads(read_event_stream(saved)["result"]["content"][0]["text"])
         assert snapshot["original_extraction"]["cells"][0]["text"] == "Mon"
+
+
+def test_mcp_accepts_docker_proxy_host_and_workbench_origin():
+    import asyncio
+    from starlette.requests import Request
+    from mcp.server.transport_security import TransportSecurityMiddleware
+    from app.mcp.mcp_server import _build_mcp_transport_security
+
+    security = TransportSecurityMiddleware(_build_mcp_transport_security())
+    assert "mcp-api:*" in security.settings.allowed_hosts
+    assert "http://127.0.0.1:*" in security.settings.allowed_origins
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/mcp",
+        "headers": [
+            (b"host", b"mcp-api:8000"),
+            (b"origin", b"http://127.0.0.1:3030"),
+            (b"content-type", b"application/json"),
+        ],
+    }
+    req = Request(scope)
+    assert asyncio.run(security.validate_request(req, is_post=True)) is None
+
+    bad_req = Request({
+        "type": "http",
+        "method": "POST",
+        "path": "/mcp",
+        "headers": [
+            (b"host", b"evil.attacker:8000"),
+            (b"content-type", b"application/json"),
+        ],
+    })
+    blocked = asyncio.run(security.validate_request(bad_req, is_post=True))
+    assert blocked is not None and blocked.status_code == 421

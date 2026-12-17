@@ -1,0 +1,18 @@
+{
+  "venvPath": "mcp-server",
+  "venv": ".venv",
+  "extraPaths": [
+    "mcp-server"
+  ],
+  "include": [
+    "mcp-server/app",
+    "mcp-server/tests"
+  ],
+  "reportUnusedImport": "warning",
+  "reportUnusedVariable": "warning",
+  "reportUnusedClass": "warning",
+  "reportUnusedFunction": "warning",
+  "reportDuplicateImport": "warning",
+  "reportUnnecessaryComparison": "warning",
+  "reportUnnecessaryTypeIgnoreComment": "warning"
+}

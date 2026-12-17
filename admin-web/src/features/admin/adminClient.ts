@@ -75,6 +75,8 @@ export interface AdminApiUser {
   max_rate_limit_per_min: number | null;
   is_active: boolean;
   last_login_at: string | null;
+  created_by?: string;
+  updated_by?: string;
   created_at: string;
   updated_at: string;
   active_key_count?: number;
@@ -95,7 +97,7 @@ export interface AdminApiKey {
   user_email: string;
   name: string;
   key_prefix: string;
-  status: "active" | "revoked" | string;
+  status: "active" | "revoked" | "expired" | string;
   scope: "read" | "extract" | "approve" | string;
   rate_limit_per_min: number | null;
   allowed_cidrs: string;
@@ -104,6 +106,9 @@ export interface AdminApiKey {
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
+  updated_at?: string | null;
+  created_by?: string;
+  updated_by?: string;
   revoked_at: string | null;
 }
 

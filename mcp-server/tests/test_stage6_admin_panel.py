@@ -1,14 +1,14 @@
 import json
-import re
 from pathlib import Path
+from typing import cast
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 import pytest
 
-import app.admin_api as admin_api
-import app.admin_main as admin_main
-import app.admin_security as admin_security
-import app.database as database_module
+import app.admin.admin_api as admin_api
+import app.admin.admin_main as admin_main
+import app.security.admin_security as admin_security
+import app.core.database as database_module
 
 
 def _run_coro(coro):
@@ -29,7 +29,7 @@ class _FakeClient:
         self.host = host
 
 
-class _FakeRequest:
+class _FakeRequestObj:
     def __init__(self, path: str = "/admin/login", method: str = "POST", headers=None, client_host: str = "127.0.0.1") -> None:
         self.url = _FakeURL(path)
         self.method = method
@@ -37,26 +37,33 @@ class _FakeRequest:
         self.client = _FakeClient(client_host)
 
 
+def _FakeRequest(
+    path: str = "/admin/login",
+    method: str = "POST",
+    headers=None,
+    client_host: str = "127.0.0.1",
+) -> Request:
+    return cast(Request, _FakeRequestObj(path=path, method=method, headers=headers, client_host=client_host))
+
+
 def _setup_db(monkeypatch, tmp_path):
-    storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     with admin_security._cache_lock:
         admin_security._auth_cache.clear()
     database_module.initialize_database()
     with database_module.database() as connection:
         connection.execute(
-            "INSERT INTO admin_users(email, display_name, password_hash, role) VALUES (?, ?, ?, ?)",
+            "INSERT INTO access.admin_users(email, display_name, password_hash, role) VALUES (%s, %s, %s, %s)",
             ("root@localhost", "Root Admin", admin_security.hash_password("SuperAdminPass123!"), "superadmin"),
         )
-        row = connection.execute("SELECT id, email, display_name, role FROM admin_users WHERE email = ?", ("root@localhost",)).fetchone()
-    return {**dict(row), "token_hash": "root-token"}
+        row = connection.execute("SELECT id, email, display_name, role FROM access.admin_users WHERE email = %s", ("root@localhost",)).fetchone()
+    return {**(database_module.row_dict(row) or {}), "token_hash": "root-token"}
 
 
 def test_paginated_users_keys_and_user_edit(monkeypatch, tmp_path):
     admin_ctx = _setup_db(monkeypatch, tmp_path)
     u1 = _run_coro(admin_api.create_user(admin_api.UserCreate(name="Alpha Team", email="alpha@example.com", notes="CSE"), admin=admin_ctx))
+    assert u1["created_by"] == "root@localhost"
+    assert u1["updated_by"] == "root@localhost"
     u2 = _run_coro(admin_api.create_user(admin_api.UserCreate(name="Beta Team", email="beta@example.com", notes="ISE"), admin=admin_ctx))
     u3 = _run_coro(admin_api.create_user(admin_api.UserCreate(name="Gamma Team", email="gamma@example.com"), admin=admin_ctx))
 
@@ -74,6 +81,8 @@ def test_paginated_users_keys_and_user_edit(monkeypatch, tmp_path):
     assert edited["name"] == "Gamma Updated"
     assert edited["notes"] == "AIML"
     assert edited["is_active"] == 1
+    assert edited["created_by"] == "root@localhost"
+    assert edited["updated_by"] == "root@localhost"
 
     _run_coro(admin_api.create_key(admin_api.KeyCreate(user_id=u1["id"], name="ReadKey", scope="read"), admin=admin_ctx))
     _run_coro(admin_api.create_key(admin_api.KeyCreate(user_id=u1["id"], name="ExtractKey", scope="extract", allowed_cidrs="10.1.0.0/16"), admin=admin_ctx))
@@ -95,6 +104,7 @@ def test_key_live_policy_update_and_cache_invalidation(monkeypatch, tmp_path):
         )
     )
     first_auth = admin_security.authenticate_mcp_key(key["api_key"])
+    assert first_auth is not None
     assert first_auth["scope"] == "read"
     assert first_auth["rate_limit_per_min"] == 10
 
@@ -111,6 +121,7 @@ def test_key_live_policy_update_and_cache_invalidation(monkeypatch, tmp_path):
     assert updated["allowed_cidrs"] == "10.5.0.0/16"
 
     refreshed_auth = admin_security.authenticate_mcp_key(key["api_key"])
+    assert refreshed_auth is not None
     assert refreshed_auth["scope"] == "extract"
     assert refreshed_auth["rate_limit_per_min"] == 55
     assert refreshed_auth["allowed_cidrs"] == "10.5.0.0/16"
@@ -177,8 +188,9 @@ def test_admin_directory_lockouts_metrics_and_system_status(monkeypatch, tmp_pat
     assert _run_coro(admin_api.list_lockouts(admin=admin_ctx))["lockouts"] == []
 
     status = _run_coro(admin_api.system_status(admin=admin_ctx))
-    assert status["database"]["journal_mode"] == "wal"
-    assert status["database"]["migrations_applied"] >= 6
+    assert status["database"]["backend"] == "postgres"
+    assert status["database"]["journal_mode"] == "postgres-pool"
+    assert status["database"]["migrations_applied"] >= 3
     assert status["security"]["password_pbkdf2_rounds"] == 600000
 
     metrics_data = _run_coro(admin_api.metrics(admin=admin_ctx))
@@ -200,7 +212,7 @@ def test_admin_directory_lockouts_metrics_and_system_status(monkeypatch, tmp_pat
 
 def test_platform_controls_signup_approvals_quotas_and_doc_moderation(monkeypatch, tmp_path):
     import uuid
-    import app.studio_api as studio_api
+    import app.studio.studio_api as studio_api
 
     admin_ctx = _setup_db(monkeypatch, tmp_path)
     admin_security.invalidate_platform_settings_cache()
@@ -240,6 +252,8 @@ def test_platform_controls_signup_approvals_quotas_and_doc_moderation(monkeypatc
     # Admin approves user & sets custom max_keys=1 + max_rate_limit_per_min=30.
     approved = _run_coro(admin_api.approve_user(uid, admin=admin_ctx))
     assert approved["approval_status"] == "approved"
+    assert approved["created_by"] == "lead@college.edu"
+    assert approved["updated_by"] == "root@localhost"
     quota_upd = _run_coro(
         admin_api.update_user(
             uid,

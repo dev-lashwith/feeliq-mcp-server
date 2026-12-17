@@ -4,9 +4,9 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-import app.database as database_module
-import app.document_api as document_api
-from app.mcp_server import (
+import app.core.database as database_module
+import app.documents.document_api as document_api
+from app.mcp.mcp_server import (
     approve_timetable,
     detect_schedule_clashes,
     find_free_faculty,
@@ -17,9 +17,8 @@ from app.mcp_server import (
     reindex_schedules,
     save_timetable_corrections,
     upload_image,
-    verify_faculty_extraction,
 )
-from app.schedule_parser import parse_cell_segments, parse_time_range, parse_timetable_slots
+from app.schedules.schedule_parser import parse_time_range, parse_timetable_slots
 
 
 async def _inline_threadpool(fn, *args):
@@ -105,9 +104,6 @@ def test_parse_timetable_slots_splits_labs_ignores_breaks_and_maps_faculty():
 
 def test_cross_timetable_queries_free_faculty_rooms_workload_and_clashes(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
 
     img_b64 = _make_grid_png()
@@ -165,7 +161,7 @@ def test_cross_timetable_queries_free_faculty_rooms_workload_and_clashes(monkeyp
             }
             import json
             conn.execute(
-                "INSERT INTO page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json, confidence, verification_status) VALUES (?, 'm', 'full-page-v2', '{}', ?, 0.9, 'verified')",
+                "INSERT INTO core.page_extractions(timetable_id, model, prompt_version, ocr_json, extraction_json, confidence, verification_status) VALUES (%s, 'm', 'full-page-v2', '{}', %s, 0.9, 'verified')",
                 (tt_id, json.dumps(ext)),
             )
 

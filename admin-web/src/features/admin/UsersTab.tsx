@@ -241,11 +241,17 @@ export function UsersTab({
     },
     {
       key: "created_at",
-      header: "Created",
+      header: "Created / Audit",
       render: (row) => (
-        <span style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-          {formatAdminDate(row.created_at)}
-        </span>
+        <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+          <div>{formatAdminDate(row.created_at)}</div>
+          <div style={{ fontSize: 11, color: "var(--color-ink-muted)" }}>
+            by {row.created_by || "system"}
+            {row.updated_by && row.updated_by !== row.created_by
+              ? ` · upd ${row.updated_by}`
+              : ""}
+          </div>
+        </div>
       ),
     },
     {

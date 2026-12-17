@@ -1,6 +1,7 @@
 -- FeelIQ Timetable Studio & Platform — PostgreSQL 17 Production Schema (Supabase)
 
 -- 1. Extensions inside Supabase's dedicated extensions schema
+CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
@@ -21,6 +22,8 @@ CREATE TABLE IF NOT EXISTS access.admin_users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('superadmin', 'admin', 'viewer')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_login_at TIMESTAMPTZ
 );
@@ -30,6 +33,8 @@ CREATE TABLE IF NOT EXISTS access.admin_sessions (
     admin_user_id BIGINT NOT NULL REFERENCES access.admin_users(id) ON DELETE CASCADE,
     ip_address TEXT NOT NULL DEFAULT '',
     user_agent TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ NOT NULL
@@ -38,6 +43,8 @@ CREATE TABLE IF NOT EXISTS access.admin_sessions (
 CREATE TABLE IF NOT EXISTS access.admin_login_attempts (
     attempt_key TEXT PRIMARY KEY,
     failures INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     first_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     locked_until TIMESTAMPTZ
@@ -56,6 +63,8 @@ CREATE TABLE IF NOT EXISTS access.api_users (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     email_verified BOOLEAN NOT NULL DEFAULT FALSE,
     last_login_at TIMESTAMPTZ,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -65,6 +74,8 @@ CREATE TABLE IF NOT EXISTS access.user_sessions (
     user_id UUID NOT NULL REFERENCES access.api_users(id) ON DELETE CASCADE,
     ip_address TEXT NOT NULL DEFAULT '',
     user_agent TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at TIMESTAMPTZ NOT NULL
@@ -76,7 +87,7 @@ CREATE TABLE IF NOT EXISTS access.api_keys (
     name TEXT NOT NULL,
     key_prefix TEXT NOT NULL,
     key_hash TEXT NOT NULL UNIQUE,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked', 'expired')),
     scope TEXT NOT NULL DEFAULT 'approve' CHECK (scope IN ('read', 'extract', 'approve')),
     rate_limit_per_min INTEGER,
     allowed_cidrs TEXT NOT NULL DEFAULT '',
@@ -85,7 +96,10 @@ CREATE TABLE IF NOT EXISTS access.api_keys (
     last_used_at TIMESTAMPTZ,
     usage_count INTEGER NOT NULL DEFAULT 0,
     revoked_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- 4. Core Documents & Extraction Lineage
@@ -96,6 +110,8 @@ CREATE TABLE IF NOT EXISTS core.documents (
     storage_dir TEXT NOT NULL,
     sha256 CHAR(64) NOT NULL,
     page_count INTEGER NOT NULL CHECK (page_count > 0),
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -112,6 +128,8 @@ CREATE TABLE IF NOT EXISTS core.pages (
     crop_status TEXT NOT NULL DEFAULT 'not_found'
         CHECK (crop_status IN ('not_found', 'detected', 'review_required', 'manually_reviewed', 'verified')),
     ocr_json JSONB,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     UNIQUE(document_id, page_number)
 );
 
@@ -120,6 +138,8 @@ CREATE TABLE IF NOT EXISTS core.timetables (
     page_id UUID NOT NULL UNIQUE REFERENCES core.pages(id) ON DELETE CASCADE,
     owner_user_id UUID REFERENCES access.api_users(id) ON DELETE SET NULL,
     metadata_json JSONB NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -133,6 +153,8 @@ CREATE TABLE IF NOT EXISTS core.timetable_versions (
         CHECK (verification_status IN ('unverified', 'reviewed', 'corrected', 'approved', 'verified')),
     confidence DOUBLE PRECISION,
     table_json JSONB NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(timetable_id, version_number)
 );
@@ -146,6 +168,8 @@ CREATE TABLE IF NOT EXISTS core.page_extractions (
     extraction_json JSONB NOT NULL,
     confidence DOUBLE PRECISION,
     verification_status TEXT NOT NULL DEFAULT 'unverified',
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -155,6 +179,8 @@ CREATE TABLE IF NOT EXISTS core.verification_log (
     item_type TEXT NOT NULL,
     status TEXT NOT NULL,
     details_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -164,6 +190,8 @@ CREATE TABLE IF NOT EXISTS schedule.subjects (
     code TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL DEFAULT '',
     abbr TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     UNIQUE(code, name)
 );
 
@@ -171,7 +199,9 @@ CREATE TABLE IF NOT EXISTS schedule.faculty (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     canonical_name extensions.citext NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
-    abbr TEXT NOT NULL DEFAULT ''
+    abbr TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system'
 );
 
 CREATE TABLE IF NOT EXISTS schedule.schedule_slots (
@@ -203,7 +233,9 @@ CREATE TABLE IF NOT EXISTS schedule.schedule_slots (
     semester TEXT NOT NULL DEFAULT '',
     academic_session TEXT NOT NULL DEFAULT '',
     row_index INTEGER NOT NULL,
-    col_index INTEGER NOT NULL
+    col_index INTEGER NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system'
 );
 
 -- 6. Telemetry & Rate Limiting Tables
@@ -214,6 +246,8 @@ CREATE TABLE IF NOT EXISTS telemetry.api_activity (
     tool_name TEXT NOT NULL,
     success BOOLEAN NOT NULL DEFAULT TRUE,
     duration_ms INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -225,6 +259,8 @@ CREATE TABLE IF NOT EXISTS telemetry.admin_audit (
     target_type TEXT NOT NULL,
     target_id TEXT,
     details_json JSONB,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -232,6 +268,8 @@ CREATE TABLE IF NOT EXISTS telemetry.rate_limit_windows (
     key_id UUID NOT NULL REFERENCES access.api_keys(id) ON DELETE CASCADE,
     window_epoch BIGINT NOT NULL,
     hit_count INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL DEFAULT 'system',
+    updated_by TEXT NOT NULL DEFAULT 'system',
     PRIMARY KEY (key_id, window_epoch)
 );
 
@@ -239,6 +277,7 @@ CREATE TABLE IF NOT EXISTS telemetry.rate_limit_windows (
 CREATE TABLE IF NOT EXISTS platform.settings (
     key TEXT PRIMARY KEY,
     value_json JSONB NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'system',
     updated_by TEXT NOT NULL DEFAULT 'system',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -260,6 +299,9 @@ CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON access.user_sessions(exp
 CREATE INDEX IF NOT EXISTS idx_api_users_approval ON access.api_users(approval_status, is_active);
 CREATE INDEX IF NOT EXISTS idx_api_keys_user_status ON access.api_keys(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_api_keys_rotated_from ON access.api_keys(rotated_from_id);
+CREATE INDEX IF NOT EXISTS idx_api_keys_active_expiry
+    ON access.api_keys(expires_at)
+    WHERE status = 'active' AND expires_at IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON core.documents(sha256);
 CREATE INDEX IF NOT EXISTS idx_documents_owner ON core.documents(owner_user_id);

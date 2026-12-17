@@ -56,7 +56,7 @@ const TAB_TITLES: Record<StudioTabId, string> = {
   overview: "Overview",
   keys: "API Keys",
   usage: "Usage & Monitor",
-  playground: "Playground & Clients",
+  playground: "Playground",
   account: "Account & Quotas",
 };
 
@@ -217,7 +217,7 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
         },
         {
           id: "playground",
-          label: "Playground & Clients",
+          label: "Playground",
           icon: <TerminalSquare size={16} aria-hidden="true" />,
         },
         {

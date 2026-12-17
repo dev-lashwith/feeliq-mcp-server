@@ -5,17 +5,13 @@ import httpx
 import pytest
 import pymupdf
 
-import app.database as database_module
-import app.document_api as document_api
-from app.main import app
+import app.documents.document_api as document_api
+from app.api.main import app
 
 
 @pytest.fixture(autouse=True)
 def isolated_store(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
 
 
@@ -76,7 +72,7 @@ def test_ai_extraction_and_corrected_approval_versions_are_kept_separately():
         "row_count": 1, "column_count": 1, "column_widths": [120], "row_heights": [40],
         "cells": [{"row": 0, "column": 0, "text": "AI text"}],
     }
-    with patch("app.document_api.extract_table_from_crop", new_callable=AsyncMock) as extraction:
+    with patch("app.documents.document_api.extract_table_from_crop", new_callable=AsyncMock) as extraction:
         extraction.return_value = (initial, [], 0.82)
         extracted = asyncio.run(request("POST", f"/api/timetables/{timetable_id}/extract"))
     assert extracted.status_code == 200
@@ -110,7 +106,7 @@ def test_whole_page_extraction_preserves_legend_and_keeps_review_state():
                           "academic_session": "2026-2027", "room": "B12", "department": "CSE",
                           "class_teacher": "R. Kumar", "confidence": 0.9, "evidence": "Year 2"}],
     }
-    with patch("app.document_api.extract_page_entities", new_callable=AsyncMock) as analyze:
+    with patch("app.documents.document_api.extract_page_entities", new_callable=AsyncMock) as analyze:
         analyze.return_value = model_result
         response = asyncio.run(request("POST", f"/api/timetables/{timetable_id}/analyze-page"))
     assert response.status_code == 200
@@ -122,6 +118,7 @@ def test_whole_page_extraction_preserves_legend_and_keeps_review_state():
     assert result["data"]["faculty"][0]["abbreviation"] == "RK"
     assert result["verification_status"] == "unverified"
     assert result["prompt_version"] == "full-page-v2"
+    assert analyze.await_args is not None
     assert analyze.await_args.args[1]["layout"]["width"] > 0
 
     verified = asyncio.run(request("POST", f"/api/timetables/{timetable_id}/page-extraction/verify",

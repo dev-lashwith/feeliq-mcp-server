@@ -8,7 +8,7 @@ import httpx
 import numpy as np
 from openpyxl import load_workbook
 
-from app.main import app
+from app.api.main import app
 
 
 def make_page() -> bytes:
@@ -58,11 +58,12 @@ def test_openapi_reference_documents_api_testing_workflow():
 
 
 def test_extract_sends_only_detected_crop_to_ollama():
-    with patch("app.processing.extract_cell_texts", new_callable=AsyncMock) as mocked_extract:
+    with patch("app.documents.processing.extract_cell_texts", new_callable=AsyncMock) as mocked_extract:
         mocked_extract.return_value = json.dumps({"texts": [{"id": 0, "text": "Monday"}]})
         response = asyncio.run(post_api("/api/extract", make_page()))
 
     assert response.status_code == 200
+    assert mocked_extract.await_args is not None
     sent_image = mocked_extract.await_args.args[0]
     assert sent_image.shape[0] * sent_image.shape[1] < 700 * 900 * 0.65
     assert len(mocked_extract.await_args.args[1]) > 1
@@ -87,7 +88,7 @@ def test_preview_echoes_timetable_constraints():
 
 
 def test_extract_stores_constraints_with_the_table():
-    with patch("app.processing.extract_cell_texts", new_callable=AsyncMock) as mocked_extract:
+    with patch("app.documents.processing.extract_cell_texts", new_callable=AsyncMock) as mocked_extract:
         mocked_extract.return_value = json.dumps({"texts": [{"id": 0, "text": "Monday"}]})
         response = asyncio.run(
             post_api(

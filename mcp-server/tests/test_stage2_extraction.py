@@ -4,19 +4,16 @@ from unittest.mock import AsyncMock, patch
 import cv2
 import numpy as np
 
-import app.database as database_module
-import app.document_api as document_api
-import app.ollama_client as ollama_client
-from app.grid import GridCell
-from app.mcp_server import analyze_faculty_table, get_timetable, upload_image, verify_faculty_extraction
-from app.page_analysis import (
+import app.documents.document_api as document_api
+import app.vision.ollama_client as ollama_client
+from app.mcp.mcp_server import analyze_faculty_table, get_timetable, upload_image, verify_faculty_extraction
+from app.vision.page_analysis import (
     extract_legend_from_page,
     extract_page_metadata_hints,
     format_ocr_lines,
-    map_pdf_words_to_cells,
     merge_page_extractions,
 )
-from app.processing import extract_table_from_crop
+from app.documents.processing import extract_table_from_crop
 
 
 async def _inline_threadpool(fn, *args):
@@ -88,9 +85,6 @@ def test_map_pdf_words_to_cells_and_fast_path_skip_ollama(monkeypatch):
 
 def test_analyze_and_verify_full_page_preserves_subjects_relationships_and_autofills_metadata(monkeypatch, tmp_path):
     storage = tmp_path / "store"
-    monkeypatch.setattr(database_module, "DATABASE_PATH", storage / "timetable_analyzer.sqlite3")
-    monkeypatch.setattr(database_module, "STORAGE_ROOT", storage)
-    monkeypatch.setattr(database_module, "_initialized", False)
     monkeypatch.setattr(document_api, "STORAGE_ROOT", storage)
 
     ok, encoded = cv2.imencode(".png", _make_grid_image())
@@ -135,7 +129,7 @@ def test_analyze_and_verify_full_page_preserves_subjects_relationships_and_autof
         ],
     }
 
-    with patch("app.document_api.extract_page_entities", new_callable=AsyncMock) as mock_extract:
+    with patch("app.documents.document_api.extract_page_entities", new_callable=AsyncMock) as mock_extract:
         mock_extract.return_value = mock_entities
         analyzed = _run_coro(analyze_faculty_table(tt_id))
 
