@@ -550,37 +550,31 @@ export function AdminConsoleApp() {
       id: "overview",
       label: "Overview",
       icon: <LayoutDashboard size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
     {
       id: "users",
       label: "Users",
       icon: <Users size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
     {
       id: "keys",
       label: "API Keys",
       icon: <KeyRound size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
     {
       id: "ai-models",
       label: "AI Models",
       icon: <Cpu size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
     {
       id: "ai-analytics",
       label: "AI Analytics",
       icon: <BarChart3 size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
     {
       id: "usage",
       label: "Audit",
       icon: <Activity size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
     {
       id: "documents",
@@ -601,7 +595,6 @@ export function AdminConsoleApp() {
       id: "settings",
       label: "Settings",
       icon: <SlidersHorizontal size={18} aria-hidden="true" />,
-      showInTopTabs: true,
     },
   ];
 

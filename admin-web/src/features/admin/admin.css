@@ -274,39 +274,6 @@
   color: var(--color-ink-muted);
 }
 
-.fq-adm-top-pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.fq-adm-top-pill {
-  border: 0;
-  background: transparent;
-  color: var(--color-ink-muted);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 8px 16px;
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.fq-adm-top-pill:hover {
-  color: var(--color-ink);
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.fq-adm-top-pill.is-active {
-  background: var(--color-brand);
-  color: #ffffff;
-  font-weight: 600;
-  box-shadow: 0 6px 16px rgba(0, 74, 173, 0.22);
-}
-
 .fq-adm-topbar-right {
   display: inline-flex;
   align-items: center;
@@ -1211,10 +1178,6 @@
   .fq-admin-overview-grid,
   .fq-admin-two-col {
     grid-template-columns: 1fr;
-  }
-
-  .fq-adm-top-pills {
-    display: none;
   }
 }
 

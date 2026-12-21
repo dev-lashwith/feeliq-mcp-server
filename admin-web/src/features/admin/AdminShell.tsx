@@ -22,7 +22,6 @@ export interface AdminNavItem {
   id: string;
   label: string;
   icon: React.ReactNode;
-  showInTopTabs?: boolean;
 }
 
 export interface AdminShellProps {
@@ -172,7 +171,6 @@ export function AdminShell({
   const showLabels = !collapsed && sidebarWidth >= RAIL_EXPANDED_THRESHOLD;
   const effectiveWidth = collapsed ? "0px" : `${sidebarWidth}px`;
   const mainItems = items.filter((item) => item.id !== "settings");
-  const topTabItems = items.filter((item) => item.showInTopTabs);
   const initials = initialsFrom(adminName, adminEmail);
 
   const toggleCollapseOrDefault = () => {
@@ -344,23 +342,6 @@ export function AdminShell({
               {subtitle ? <div className="fq-adm-subline">{subtitle}</div> : null}
             </div>
           </div>
-
-          <nav className="fq-adm-top-pills" aria-label="Workspace sections">
-            {topTabItems.map((item) => {
-              const active = item.id === activeId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelect(item.id)}
-                  aria-current={active ? "page" : undefined}
-                  className={`fq-adm-top-pill ${active ? "is-active" : ""}`.trim()}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
 
           <div className="fq-adm-topbar-right">
             {searchOpen ? (
