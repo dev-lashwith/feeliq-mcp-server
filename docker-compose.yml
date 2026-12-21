@@ -56,14 +56,26 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-minicpm-v4.6:latest}
+      USE_LOCAL_MODEL: ${USE_LOCAL_MODEL:-}
       USE_OLLAMA_MODEL: ${USE_OLLAMA_MODEL:-}
       USE_GROQ_MODEL: ${USE_GROQ_MODEL:-false}
       USE_OPENROUTER_MODEL: ${USE_OPENROUTER_MODEL:-false}
     entrypoint: ["/bin/sh", "-lc"]
     command:
       - >
-        if [ "$$USE_OLLAMA_MODEL" = "false" ] || { [ -z "$$USE_OLLAMA_MODEL" ] && { [ "$$USE_GROQ_MODEL" = "true" ] || [ "$$USE_OPENROUTER_MODEL" = "true" ]; }; }; then
-          echo "Skipping Ollama model pull because USE_OLLAMA_MODEL is disabled.";
+        local_enabled="$$USE_LOCAL_MODEL";
+        if [ -z "$$local_enabled" ]; then
+          local_enabled="$$USE_OLLAMA_MODEL";
+          if [ -z "$$local_enabled" ]; then
+            if [ "$$USE_GROQ_MODEL" = "true" ] || [ "$$USE_OPENROUTER_MODEL" = "true" ]; then
+              local_enabled=false;
+            else
+              local_enabled=true;
+            fi;
+          fi;
+        fi;
+        if [ "$$local_enabled" != "true" ]; then
+          echo "Skipping Ollama model pull because local models are disabled.";
           exit 0;
         fi;
         echo "Ensuring Ollama model $$OLLAMA_MODEL is installed..." &&

@@ -190,6 +190,12 @@ To move **only application data** (PostgreSQL + `/data` files, excluding Ollama 
 
 ---
 
+## Studio schedule reports
+
+Sign in to Studio and select **Schedule Reports**. Choose Free faculty, Free rooms, Faculty workload, Schedule clashes or Master timetable, then select the day, semester and academic session as applicable. Availability also accepts an optional time window. Generate the report to view the table and download it as a PDF.
+
+Reports use approved, non-break schedule slots owned by the signed-in account. Availability checks other owned semesters in the selected academic session for overlapping classes. When no time window is provided, the report uses the selected day's first and last scheduled times. Faculty workload covers the selected semester and session across all days. Missing approved data produces an empty report.
+
 ## Connect AI Agents & Developer Studio
 
 1. **Self-Service via Studio:** Visit **`http://localhost:8000/studio`**, create a developer account (or sign in once approved if `require_signup_approval` is enabled), and mint your own scoped `timetable_live_...` API key in **API Keys**.
@@ -375,6 +381,8 @@ Settings for Docker Compose are loaded from the root `.env` (see [.env.example](
 | `OPENROUTER_TIMEOUT_SECONDS` | `90` | Request timeout (seconds) for OpenRouter calls. |
 | `OPENROUTER_CONCURRENCY` | `2` | Concurrent threads for OpenRouter batch requests. |
 | `OPENROUTER_APP_NAME` / `OPENROUTER_SITE_URL` | `FeelIQ Timetable Analyzer` / `http://localhost:8000` | Optional `X-Title` / `HTTP-Referer` headers sent to OpenRouter. |
+
+OpenRouter chat requests always include `provider.zdr=true` and `provider.data_collection="deny"`. Requests can fail if no eligible endpoint is available. For strict zero retention, also select **ZDR only** in the OpenRouter account's Privacy settings or assign a matching model and provider guardrail to the project's API key. Request-level ZDR can otherwise permit Safety Retention. These controls do not prevent the provider from processing the submitted timetable or govern application logs and third-party tools.
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | Fallback per-minute request limit per API key across workers (`0` disables). |
 | `MCP_DEFAULT_KEY_EXPIRY_DAYS` | `90` | Default expiration window (days) applied to newly created API keys. |
 | `MCP_KEY_PEPPER` | unset | Optional server-side HMAC-SHA256 pepper for newly created API keys (legacy keys still verify). |

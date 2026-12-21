@@ -15,6 +15,7 @@ import httpx
 import numpy as np
 
 from ..core.config import (
+    AI_MODEL_PROVIDER,
     GROQ_API_KEY,
     GROQ_BASE_URL,
     GROQ_CONCURRENCY,
@@ -24,6 +25,9 @@ from ..core.config import (
     OLLAMA_CONCURRENCY,
     OLLAMA_MODEL,
     OLLAMA_TIMEOUT_SECONDS,
+    MODEL_CATEGORIES_CONFIGURED,
+    USE_CLOUD_MODEL,
+    USE_LOCAL_MODEL,
     OPENROUTER_API_KEY,
     OPENROUTER_APP_NAME,
     OPENROUTER_BASE_URL,
@@ -44,7 +48,24 @@ class OllamaError(RuntimeError):
 
 
 def active_ai_provider() -> Literal["ollama", "groq", "openrouter"]:
-    """Return the active vision provider selected via USE_OLLAMA_MODEL / USE_GROQ_MODEL / USE_OPENROUTER_MODEL."""
+    """Resolve the selected provider within the enabled model categories."""
+    if MODEL_CATEGORIES_CONFIGURED:
+        available = []
+        if USE_LOCAL_MODEL:
+            available.append("ollama")
+        if USE_CLOUD_MODEL:
+            available.extend(("groq", "openrouter"))
+        if AI_MODEL_PROVIDER:
+            if AI_MODEL_PROVIDER not in available:
+                raise OllamaError("AI_MODEL_PROVIDER must name a supported provider in an enabled category.")
+            return AI_MODEL_PROVIDER  # type: ignore[return-value]
+        if len(available) == 1:
+            return available[0]  # type: ignore[return-value]
+        if not available:
+            raise OllamaError("AI processing is disabled. Enable USE_LOCAL_MODEL or USE_CLOUD_MODEL.")
+        raise OllamaError("Set AI_MODEL_PROVIDER to select a provider from the enabled categories.")
+
+    # Preserve existing deployments until category settings are configured.
     enabled = [
         name
         for name, flag in (
@@ -349,6 +370,8 @@ def _call_openai_chat(
         payload["response_format"] = response_format
     if resolved_provider == "openrouter":
         payload["reasoning"] = {"enabled": False}
+        # Fail closed if no provider meets the privacy requirements.
+        payload["provider"] = {"zdr": True, "data_collection": "deny"}
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",

@@ -256,6 +256,28 @@ async function studioFetch<T>(path: string, options: RequestInit = {}): Promise<
   return data as T;
 }
 
+export interface ReportOptions {
+  semesters: string[];
+  sessions: string[];
+  owned_timetables: number;
+  indexed_slots: number;
+  approved_slots: number;
+}
+
+export interface ScheduleReport {
+  columns: string[];
+  rows: string[][];
+  count: number;
+}
+
+export function getReportOptions(): Promise<ReportOptions> {
+  return studioFetch<ReportOptions>("/studio/api/reports/options");
+}
+
+export function getScheduleReport(query: string): Promise<ScheduleReport> {
+  return studioFetch<ScheduleReport>(`/studio/api/reports?${query}`);
+}
+
 export function getPublicConfig(): Promise<StudioPublicConfig> {
   return studioFetch<StudioPublicConfig>("/studio/api/public-config");
 }

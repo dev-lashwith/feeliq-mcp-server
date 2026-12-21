@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Plus,
+  FileBarChart,
   TerminalSquare,
   UserCog,
 } from "lucide-react";
@@ -32,8 +33,9 @@ import { ApiKeysTab } from "./ApiKeysTab";
 import { UsageTab } from "./UsageTab";
 import { PlaygroundTab } from "./PlaygroundTab";
 import { AccountTab } from "./AccountTab";
+import { ReportsTab } from "./ReportsTab";
 
-export type StudioTabId = "overview" | "keys" | "usage" | "playground" | "account";
+export type StudioTabId = "overview" | "keys" | "usage" | "playground" | "account" | "reports";
 
 export interface StudioAppProps {
   mode?: "studio" | "login";
@@ -58,6 +60,7 @@ const TAB_TITLES: Record<StudioTabId, string> = {
   usage: "Usage & Monitor",
   playground: "Playground",
   account: "Account & Quotas",
+  reports: "Schedule Reports",
 };
 
 /**
@@ -216,6 +219,11 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
           icon: <Activity size={16} aria-hidden="true" />,
         },
         {
+          id: "reports",
+          label: "Schedule Reports",
+          icon: <FileBarChart size={16} aria-hidden="true" />,
+        },
+        {
           id: "playground",
           label: "Playground",
           icon: <TerminalSquare size={16} aria-hidden="true" />,
@@ -312,6 +320,7 @@ export function StudioApp({ mode = "studio" }: StudioAppProps) {
       {activeTab === "usage" ? <UsageTab keys={keys} /> : null}
 
       {activeTab === "playground" ? <PlaygroundTab keys={keys} /> : null}
+      {activeTab === "reports" ? <ReportsTab /> : null}
 
       {activeTab === "account" ? (
         <AccountTab user={user} onUserUpdated={(updated) => setUser(updated)} />

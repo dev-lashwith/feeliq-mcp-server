@@ -10,6 +10,33 @@ from app.vision.grid import GridCell
 from app.vision.ollama_client import OllamaError, _parse_faculty_response
 
 
+@pytest.fixture(autouse=True)
+def legacy_provider_configuration(monkeypatch):
+    # Most tests exercise the legacy provider flags independently of the host environment.
+    monkeypatch.setattr(ollama_client, "MODEL_CATEGORIES_CONFIGURED", False)
+
+
+def test_model_categories_allow_both_with_explicit_provider(monkeypatch):
+    monkeypatch.setattr(ollama_client, "MODEL_CATEGORIES_CONFIGURED", True)
+    monkeypatch.setattr(ollama_client, "USE_LOCAL_MODEL", True)
+    monkeypatch.setattr(ollama_client, "USE_CLOUD_MODEL", True)
+    for provider in ("ollama", "groq", "openrouter"):
+        monkeypatch.setattr(ollama_client, "AI_MODEL_PROVIDER", provider)
+        assert ollama_client.active_ai_provider() == provider
+    monkeypatch.setattr(ollama_client, "AI_MODEL_PROVIDER", "")
+    with pytest.raises(OllamaError, match="AI_MODEL_PROVIDER"):
+        ollama_client.active_ai_provider()
+    monkeypatch.setattr(ollama_client, "USE_CLOUD_MODEL", False)
+    assert ollama_client.active_ai_provider() == "ollama"
+    monkeypatch.setattr(ollama_client, "AI_MODEL_PROVIDER", "openrouter")
+    with pytest.raises(OllamaError, match="enabled category"):
+        ollama_client.active_ai_provider()
+    monkeypatch.setattr(ollama_client, "AI_MODEL_PROVIDER", "")
+    monkeypatch.setattr(ollama_client, "USE_LOCAL_MODEL", False)
+    with pytest.raises(OllamaError, match="disabled"):
+        ollama_client.active_ai_provider()
+
+
 def faculty_row(name="R. Kumar", abbreviation="RK"):
     return {"name": name, "abbreviation": abbreviation, "confidence": 0.9, "evidence": f"{abbreviation} - {name}"}
 
@@ -348,6 +375,11 @@ def test_openrouter_batch_page_extraction_and_status(monkeypatch):
     assert requests_seen[0][2]["authorization"] == "Bearer sk-or-test-secret"
     assert "http-referer" in requests_seen[0][2] and "x-title" in requests_seen[0][2]
     assert requests_seen[0][3]["max_tokens"] == 512
+    assert all(
+        request[3]["provider"] == {"zdr": True, "data_collection": "deny"}
+        for request in requests_seen
+        if request[1].endswith("/chat/completions")
+    )
     assert requests_seen[0][3]["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
     page_res = ollama_client._extract_page_entities(img, {"source": "ocr", "lines": []})
