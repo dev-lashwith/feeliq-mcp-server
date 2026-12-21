@@ -3,8 +3,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
-  CheckCircle2,
   Coins,
   Cpu,
   Gauge,
@@ -12,12 +10,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   Card,
   DataTable,
   Select,
-  StatCard,
   type DataTableColumn,
 } from "@feeliq/ui";
 import {
@@ -28,6 +24,7 @@ import {
   type AIAnalyticsResponse,
   type AIAnalyticsWindow,
 } from "./adminClient";
+import { StatusDot } from "./StatusDot";
 
 export interface AiAnalyticsTabProps {
   refreshSignal?: number;
@@ -46,8 +43,8 @@ function formatUsd(value: number | undefined | null): string {
 }
 
 /**
- * AI Core Analytics tab displaying request distribution (local/cloud, free/paid),
- * token usage, cost breakdown, per-model telemetry, and sanitized recent failures.
+ * Clean AI Core Analytics workspace with unified 4-cell KPI strip,
+ * resolved model breakdown, and sanitized failure log.
  */
 export function AiAnalyticsTab({
   refreshSignal = 0,
@@ -113,7 +110,9 @@ export function AiAnalyticsTab({
       header: "Provider",
       sortable: true,
       render: (row) => (
-        <Badge tone="brand">{row.provider_type || "unknown"}</Badge>
+        <span style={{ fontSize: 12.5, color: "var(--color-ink-muted)" }}>
+          {row.provider_type || "unknown"}
+        </span>
       ),
     },
     {
@@ -121,9 +120,10 @@ export function AiAnalyticsTab({
       header: "Tier",
       sortable: true,
       render: (row) => (
-        <Badge tone={row.is_free ? "ok" : "accent"}>
-          {row.is_free ? "Free" : "Paid"}
-        </Badge>
+        <StatusDot
+          tone={row.is_free ? "ok" : "warn"}
+          label={row.is_free ? "Free" : "Paid"}
+        />
       ),
     },
     {
@@ -178,9 +178,15 @@ export function AiAnalyticsTab({
       align: "right",
       sortable: true,
       render: (row) => (
-        <Badge tone={row.failures > 0 ? "err" : "ok"}>
+        <span
+          className="fq-tabular"
+          style={{
+            fontWeight: 600,
+            color: row.failures > 0 ? "var(--color-err)" : "var(--color-ink-muted)",
+          }}
+        >
           {Number(row.failures ?? 0).toLocaleString()}
-        </Badge>
+        </span>
       ),
     },
   ];
@@ -219,16 +225,22 @@ export function AiAnalyticsTab({
     {
       key: "task_type",
       header: "Task",
-      render: (row) => <Badge tone="neutral">{row.task_type || "—"}</Badge>,
+      render: (row) => (
+        <span className="fq-mono" style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
+          {row.task_type || "—"}
+        </span>
+      ),
     },
     {
       key: "failure_kind",
       header: "Kind",
-      render: (row) => <Badge tone="err">{row.failure_kind || "unknown"}</Badge>,
+      render: (row) => (
+        <StatusDot tone="err" label={row.failure_kind || "unknown"} />
+      ),
     },
     {
       key: "error_summary",
-      header: "Sanitized Summary",
+      header: "Summary",
       render: (row) => (
         <span style={{ fontSize: 12.5, color: "var(--color-ink-muted)" }}>
           {row.error_summary || "No detail recorded"}
@@ -239,14 +251,8 @@ export function AiAnalyticsTab({
 
   return (
     <div className="fq-admin-stack">
-      <div className="fq-admin-view-head" style={{ marginBottom: 2 }}>
-        <div>
-          <h1 className="fq-admin-view-title">AI Analytics</h1>
-          <p className="fq-admin-view-subtitle">
-            Local vs. cloud inference mix, free-first routing savings, token throughput, USD
-            spending, and sanitized provider failures.
-          </p>
-        </div>
+      <div className="fq-admin-view-head" style={{ marginBottom: 0 }}>
+        <h2 className="fq-admin-view-title">Inference Overview</h2>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <div style={{ width: 150 }}>
             <Select
@@ -278,64 +284,98 @@ export function AiAnalyticsTab({
         </div>
       ) : null}
 
-      <div className="fq-admin-kpi-grid" style={{ marginBottom: 0 }}>
-        <StatCard
-          label="Total AI Requests"
-          value={totalReq.toLocaleString()}
-          hint={`${localReq.toLocaleString()} local · ${cloudReq.toLocaleString()} cloud`}
-          delta={`${localPct}% local`}
-          tone={localReq > 0 ? "ok" : "brand"}
-          icon={<Activity size={16} aria-hidden="true" />}
-        />
-        <StatCard
-          label="Free vs. Paid"
-          value={`${freeReq.toLocaleString()} / ${paidReq.toLocaleString()}`}
-          hint="Free-tier vs. paid requests"
-          delta={`${freePct}% free`}
-          tone={freePct >= 50 ? "ok" : "accent"}
-          icon={<Sparkles size={16} aria-hidden="true" />}
-        />
-        <StatCard
-          label="Total Tokens"
-          value={(analytics?.total_tokens ?? 0).toLocaleString()}
-          hint={`${(analytics?.total_input_tokens ?? 0).toLocaleString()} in · ${(analytics?.total_output_tokens ?? 0).toLocaleString()} out`}
-          icon={<Cpu size={16} aria-hidden="true" />}
-        />
-        <StatCard
-          label="Cost (USD)"
-          value={formatUsd(analytics?.total_cost_usd)}
-          hint={`Est ${formatUsd(analytics?.estimated_cost_usd)} · Rep ${formatUsd(analytics?.reported_cost_usd)}`}
-          tone={(analytics?.total_cost_usd ?? 0) > 0 ? "accent" : "ok"}
-          icon={<Coins size={16} aria-hidden="true" />}
-        />
-      </div>
+      <section className="fq-adm-kpi-strip" aria-label="AI inference metrics">
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">
+            <Activity size={15} aria-hidden="true" />
+            <span>Total Requests</span>
+          </div>
+          <div className="fq-adm-kpi-bottom">
+            <span className="fq-adm-kpi-value">{totalReq.toLocaleString()}</span>
+            <span className="fq-adm-kpi-delta ok">
+              {localPct}% local ({localReq}/{cloudReq})
+            </span>
+          </div>
+        </div>
 
-      <div className="fq-admin-two-col" style={{ marginBottom: 0 }}>
-        <StatCard
-          label="Failure Rate"
-          value={`${failurePct}%`}
-          hint={`${failedReq.toLocaleString()} failed out of ${totalReq.toLocaleString()}`}
-          delta={failedReq > 0 ? "Attention" : "Healthy"}
-          tone={failedReq > 0 ? "err" : "ok"}
-          icon={
-            failedReq > 0 ? (
-              <AlertTriangle size={16} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={16} aria-hidden="true" />
-            )
-          }
-        />
-        <StatCard
-          label="Average Latency"
-          value={`${Math.round(analytics?.avg_latency_ms ?? 0).toLocaleString()} ms`}
-          hint={`Aggregated across ${windowVal} window`}
-          icon={<Gauge size={16} aria-hidden="true" />}
-        />
-      </div>
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">
+            <Sparkles size={15} aria-hidden="true" />
+            <span>Free vs Paid</span>
+          </div>
+          <div className="fq-adm-kpi-bottom">
+            <span className="fq-adm-kpi-value">
+              {freeReq.toLocaleString()} / {paidReq.toLocaleString()}
+            </span>
+            <span className={`fq-adm-kpi-delta ${freePct >= 50 ? "ok" : "warn"}`}>
+              {freePct}% free
+            </span>
+          </div>
+        </div>
+
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">
+            <Cpu size={15} aria-hidden="true" />
+            <span>Total Tokens</span>
+          </div>
+          <div className="fq-adm-kpi-bottom">
+            <span className="fq-adm-kpi-value">
+              {(analytics?.total_tokens ?? 0).toLocaleString()}
+            </span>
+            <span className="fq-adm-kpi-delta muted">
+              {(analytics?.total_input_tokens ?? 0).toLocaleString()} in
+            </span>
+          </div>
+        </div>
+
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">
+            <Coins size={15} aria-hidden="true" />
+            <span>Est. Cost (USD)</span>
+          </div>
+          <div className="fq-adm-kpi-bottom">
+            <span className="fq-adm-kpi-value">
+              {formatUsd(analytics?.total_cost_usd)}
+            </span>
+            <span className="fq-adm-kpi-delta muted">
+              {Math.round(analytics?.avg_latency_ms ?? 0).toLocaleString()} ms avg
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section className="fq-adm-surface" style={{ padding: "14px 22px" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 16,
+            flexWrap: "wrap",
+          }}
+        >
+          <StatusDot
+            tone={failedReq > 0 ? "err" : "ok"}
+            label={`Failure rate ${failurePct}% (${failedReq.toLocaleString()} failed)`}
+          />
+          <span
+            className="fq-tabular"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: 12.5,
+              color: "var(--color-ink-muted)",
+            }}
+          >
+            <Gauge size={14} aria-hidden="true" />
+            {Math.round(analytics?.avg_latency_ms ?? 0).toLocaleString()} ms average latency ({windowVal})
+          </span>
+        </div>
+      </section>
 
       <Card
         title="Resolved Model Breakdown"
-        subtitle={`Per-model requests, tokens, cost, and latency (${windowVal})`}
         padding="none"
       >
         <DataTable
@@ -346,13 +386,12 @@ export function AiAnalyticsTab({
           }
           loading={loading}
           emptyTitle="No AI model telemetry in this window"
-          emptyDescription="AI usage logs will appear here once requests are routed through FeelIQ AI Core."
+          emptyDescription="AI usage logs will appear here once requests are routed."
         />
       </Card>
 
       <Card
         title="Recent Failures"
-        subtitle="Sanitized provider and model failure events (secrets and document contents redacted)"
         padding="none"
       >
         <DataTable

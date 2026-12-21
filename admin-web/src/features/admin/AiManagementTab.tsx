@@ -20,7 +20,6 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   Card,
   ConfirmModal,
@@ -30,9 +29,9 @@ import {
   Modal,
   Select,
   Textarea,
-  type BadgeTone,
   type DataTableColumn,
 } from "@feeliq/ui";
+import { StatusDot, type StatusDotTone } from "./StatusDot";
 import {
   formatAdminDate,
   getAiMasterStatus,
@@ -158,7 +157,7 @@ interface WizardState {
 function getProviderStatusBadge(
   status: AIProviderStatus,
   isActive: boolean
-): { label: string; tone: BadgeTone } {
+): { label: string; tone: StatusDotTone } {
   if (!isActive || status === "disabled") {
     return { label: "Disabled", tone: "neutral" };
   }
@@ -995,16 +994,17 @@ export function AiManagementTab({
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span style={{ fontWeight: 600 }}>{row.name}</span>
-            <Badge tone="brand">{PROVIDER_TYPE_LABELS[row.provider_type] || row.provider_type}</Badge>
-            <Badge tone="neutral">{row.category}</Badge>
-            {row.is_default ? <Badge tone="accent">Default</Badge> : null}
+            <span style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
+              · {PROVIDER_TYPE_LABELS[row.provider_type] || row.provider_type}
+              {row.is_default ? " · Default" : ""}
+            </span>
           </div>
           <div
             className="fq-mono"
-            style={{ fontSize: 11.5, color: "var(--color-ink-muted)", marginTop: 2 }}
+            style={{ fontSize: 11.5, color: "var(--color-ink-soft)", marginTop: 2 }}
           >
             {row.base_url || "Default endpoint"} ·{" "}
-            {row.has_api_key ? `Key ${row.key_hint || "stored"}` : "No API key"} · prio{" "}
+            {row.has_api_key ? `Key ${row.key_hint || "stored"}` : "No key"} · prio{" "}
             {row.priority}
           </div>
         </div>
@@ -1017,7 +1017,7 @@ export function AiManagementTab({
         const b = getProviderStatusBadge(row.status, row.is_active);
         return (
           <div>
-            <Badge tone={b.tone}>{b.label}</Badge>
+            <StatusDot tone={b.tone} label={b.label} />
             {row.last_error ? (
               <div
                 style={{
@@ -1052,9 +1052,9 @@ export function AiManagementTab({
               {row.selected_model || (isOrAuto ? "openrouter/free" : "—")}
             </code>
             {row.provider_type === "openrouter" ? (
-              <div style={{ marginTop: 3, display: "flex", gap: 4, flexWrap: "wrap" }}>
-                <Badge tone="neutral">{isOrAuto ? "AUTO" : "MANUAL"}</Badge>
-                {s.paid_fallback ? <Badge tone="warn">Paid fallback</Badge> : null}
+              <div style={{ marginTop: 2, fontSize: 11.5, color: "var(--color-ink-muted)" }}>
+                {isOrAuto ? "Auto routing" : "Manual"}
+                {s.paid_fallback ? " · Paid fallback" : ""}
               </div>
             ) : null}
           </div>
@@ -1066,28 +1066,29 @@ export function AiManagementTab({
       header: "Privacy / ZDR",
       render: (row) => {
         if (row.category === "local") {
-          return <Badge tone="ok">Local ZDR</Badge>;
+          return <StatusDot tone="ok" label="Local ZDR" />;
         }
         if (row.provider_type === "openrouter") {
           const s = (row.settings_json || {}) as Record<string, unknown>;
           const zdr = s.zdr_required !== false;
           const dc = String(s.data_collection || "deny");
           return (
-            <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-              <Badge tone={zdr ? "ok" : "warn"}>{zdr ? "ZDR required" : "ZDR off"}</Badge>
-              <Badge tone={dc === "deny" ? "ok" : "warn"}>data: {dc}</Badge>
-            </div>
+            <StatusDot
+              tone={zdr && dc === "deny" ? "ok" : "warn"}
+              label={`${zdr ? "ZDR" : "ZDR off"} · data: ${dc}`}
+            />
           );
         }
+        const ok = Boolean(row.zdr_attested && row.no_training_attested);
         return (
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            <Badge tone={row.zdr_attested ? "ok" : "warn"}>
-              {row.zdr_attested ? "ZDR attested" : "ZDR unattested"}
-            </Badge>
-            <Badge tone={row.no_training_attested ? "ok" : "warn"}>
-              {row.no_training_attested ? "No-training attested" : "Training unattested"}
-            </Badge>
-          </div>
+          <StatusDot
+            tone={ok ? "ok" : "warn"}
+            label={
+              ok
+                ? "ZDR & no-training attested"
+                : `${row.zdr_attested ? "ZDR ok" : "ZDR unattested"} · ${row.no_training_attested ? "No-training ok" : "Training unattested"}`
+            }
+          />
         );
       },
     },
@@ -1180,7 +1181,7 @@ export function AiManagementTab({
               {row.model_id}
             </code>
             {catalogueProvider?.selected_model === row.model_id ? (
-              <Badge tone="brand">Selected</Badge>
+              <StatusDot tone="brand" label="Default" />
             ) : null}
           </div>
           {row.display_name && row.display_name !== row.model_id ? (
@@ -1199,9 +1200,9 @@ export function AiManagementTab({
         return (
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
             {caps.map((cap) => (
-              <Badge key={cap} tone="neutral">
+              <span key={cap} className="fq-admin-cap-chip">
                 {cap}
-              </Badge>
+              </span>
             ))}
           </div>
         );
@@ -1225,27 +1226,27 @@ export function AiManagementTab({
           Boolean((row.pricing_json as Record<string, unknown>)?.is_free) ||
           row.model_id === "openrouter/free" ||
           row.model_id.endsWith(":free");
+        const zdrLabel =
+          row.zdr_eligible === true
+            ? "ZDR"
+            : row.zdr_eligible === false
+              ? "Non-ZDR"
+              : "Unverified";
         return (
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            <Badge
-              tone={
-                row.zdr_eligible === true
-                  ? "ok"
-                  : row.zdr_eligible === false
-                    ? "err"
-                    : "neutral"
-              }
-            >
-              {row.zdr_eligible === true
-                ? "ZDR"
+          <StatusDot
+            tone={
+              row.zdr_eligible === true
+                ? "ok"
                 : row.zdr_eligible === false
-                  ? "Non-ZDR"
-                  : "Unverified"}
-            </Badge>
-            {catalogueProvider?.category === "cloud" ? (
-              <Badge tone={isFree ? "ok" : "accent"}>{isFree ? "Free" : "Paid"}</Badge>
-            ) : null}
-          </div>
+                  ? "err"
+                  : "neutral"
+            }
+            label={
+              catalogueProvider?.category === "cloud"
+                ? `${zdrLabel} · ${isFree ? "Free" : "Paid"}`
+                : zdrLabel
+            }
+          />
         );
       },
     },
@@ -1322,10 +1323,10 @@ export function AiManagementTab({
       key: "version_number",
       header: "Version",
       render: (row) => (
-        <Badge tone={masterStatus?.config_version === row.version_number ? "ok" : "brand"}>
-          v{row.version_number}
-          {masterStatus?.config_version === row.version_number ? " (Current)" : ""}
-        </Badge>
+        <StatusDot
+          tone={masterStatus?.config_version === row.version_number ? "ok" : "neutral"}
+          label={`v${row.version_number}${masterStatus?.config_version === row.version_number ? " · Current" : ""}`}
+        />
       ),
     },
     {
@@ -1381,17 +1382,9 @@ export function AiManagementTab({
       key: "scope",
       header: "Scope",
       render: (row) => (
-        <Badge
-          tone={
-            row.scope === "system"
-              ? "brand"
-              : row.scope === "ai"
-                ? "accent"
-                : "neutral"
-          }
-        >
+        <span className="fq-mono" style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
           {row.scope}
-        </Badge>
+        </span>
       ),
     },
     {
@@ -1470,13 +1463,7 @@ export function AiManagementTab({
   return (
     <div className="fq-admin-stack">
       <div className="fq-admin-view-head" style={{ marginBottom: 2 }}>
-        <div>
-          <h1 className="fq-admin-view-title">AI Models &amp; Routing</h1>
-          <p className="fq-admin-view-subtitle">
-            Manage local &amp; cloud AI providers, dynamic model catalogues, privacy &amp; ZDR
-            policies, per-task routing profiles, guardrails, and configuration snapshots.
-          </p>
-        </div>
+        <h2 className="fq-admin-view-title">Model Providers</h2>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Button
             variant="soft"
@@ -1498,78 +1485,71 @@ export function AiManagementTab({
         </div>
       </div>
 
-      {/* Master Category Status Banner (env-controlled, read-only) */}
-      <Card
-        title="Master Category Status"
-        subtitle={
-          <>
-            Environment-controlled switches (<code>LOCAL_MODELS</code> &amp;{" "}
-            <code>CLOUD_MODELS</code> are read-only here)
-          </>
-        }
-        actions={
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Badge tone="brand">
-              Config v{masterStatus?.config_version ?? settings?.config_version ?? "—"}
-            </Badge>
-            <Badge tone={masterStatus?.encryption_configured ? "ok" : "warn"}>
-              {masterStatus?.encryption_configured
-                ? `Secrets: ${masterStatus.encryption_key_source}`
-                : `Encryption: ${masterStatus?.encryption_key_source || "unconfigured"}`}
-            </Badge>
-          </div>
-        }
-      >
-        <div className="fq-admin-posture-grid">
-          <div className="fq-admin-posture-card">
-            <span className="fq-admin-posture-label">LOCAL_MODELS (Env)</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Badge tone={masterStatus?.local_models_enabled ? "ok" : "err"}>
-                {masterStatus?.local_models_enabled ? "Enabled" : "Disabled"}
-              </Badge>
-              <span style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
-                {localProviders.length} configured
-              </span>
-            </div>
-          </div>
-          <div className="fq-admin-posture-card">
-            <span className="fq-admin-posture-label">CLOUD_MODELS (Env)</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Badge tone={masterStatus?.cloud_models_enabled ? "ok" : "err"}>
-                {masterStatus?.cloud_models_enabled ? "Enabled" : "Disabled"}
-              </Badge>
-              <span style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
-                {cloudProviders.length} configured
-              </span>
-            </div>
-          </div>
-          <div className="fq-admin-posture-card">
-            <span className="fq-admin-posture-label">Default Routing Mode</span>
-            <span className="fq-admin-posture-value">
-              {masterStatus?.default_routing_mode ?? settings?.default_routing_mode ?? "auto"}
+      {/* Unified Master Category Status Strip */}
+      <section className="fq-adm-kpi-strip" aria-label="AI Core status">
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">LOCAL_MODELS</div>
+          <div className="fq-adm-kpi-bottom">
+            <StatusDot
+              tone={masterStatus?.local_models_enabled ? "ok" : "err"}
+              label={masterStatus?.local_models_enabled ? "Enabled" : "Disabled"}
+            />
+            <span className="fq-adm-kpi-delta muted">
+              {localProviders.length} configured
             </span>
           </div>
-          <div className="fq-admin-posture-card">
-            <span className="fq-admin-posture-label">Cloud Privacy Enforcement</span>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <Badge tone={masterStatus?.require_zdr_for_cloud ? "ok" : "warn"}>
-                {masterStatus?.require_zdr_for_cloud ? "ZDR required" : "ZDR optional"}
-              </Badge>
-              <Badge tone={masterStatus?.deny_training_providers ? "ok" : "warn"}>
-                {masterStatus?.deny_training_providers ? "No-training" : "Training allowed"}
-              </Badge>
-            </div>
+        </div>
+
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">CLOUD_MODELS</div>
+          <div className="fq-adm-kpi-bottom">
+            <StatusDot
+              tone={masterStatus?.cloud_models_enabled ? "ok" : "err"}
+              label={masterStatus?.cloud_models_enabled ? "Enabled" : "Disabled"}
+            />
+            <span className="fq-adm-kpi-delta muted">
+              {cloudProviders.length} configured
+            </span>
           </div>
         </div>
-        {masterStatus && !masterStatus.encryption_configured ? (
-          <div className="fq-admin-alert fq-admin-alert-warn" style={{ marginTop: 12 }}>
-            Dedicated secret encryption key (<code>AI_ENCRYPTION_KEY</code> /{" "}
-            <code>MCP_KEY_PEPPER</code>) is not explicitly configured (
-            <code>{masterStatus.encryption_key_source}</code>). Set a stable key in production
-            before saving cloud API keys.
+
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">Routing &amp; Privacy</div>
+          <div className="fq-adm-kpi-bottom">
+            <span style={{ fontSize: 15, fontWeight: 700, color: "var(--color-ink)" }}>
+              {masterStatus?.default_routing_mode ?? settings?.default_routing_mode ?? "auto"}
+            </span>
+            <span className="fq-adm-kpi-delta ok">
+              {masterStatus?.require_zdr_for_cloud ? "ZDR enforced" : "ZDR optional"}
+            </span>
           </div>
-        ) : null}
-      </Card>
+        </div>
+
+        <div className="fq-adm-kpi-cell">
+          <div className="fq-adm-kpi-label">Snapshot &amp; Key</div>
+          <div className="fq-adm-kpi-bottom">
+            <span style={{ fontSize: 15, fontWeight: 700, color: "var(--color-ink)" }}>
+              v{masterStatus?.config_version ?? settings?.config_version ?? "—"}
+            </span>
+            <span
+              className={`fq-adm-kpi-delta ${
+                masterStatus?.encryption_configured ? "ok" : "warn"
+              }`}
+            >
+              {masterStatus?.encryption_configured
+                ? masterStatus.encryption_key_source
+                : "Key fallback"}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {masterStatus && !masterStatus.encryption_configured ? (
+        <div className="fq-admin-alert fq-admin-alert-warn">
+          Set <code>AI_ENCRYPTION_KEY</code> or <code>MCP_KEY_PEPPER</code> in production
+          before storing cloud API keys ({masterStatus.encryption_key_source}).
+        </div>
+      ) : null}
 
       {/* Section switcher */}
       <div className="fq-admin-ai-tabs" role="tablist" aria-label="AI Management sections">
@@ -1620,12 +1600,12 @@ export function AiManagementTab({
         <div className="fq-admin-stack">
           <Card
             title="Local Models"
-            subtitle="Zero-egress local inference runtimes (Ollama, LM Studio, vLLM, Custom Local)"
             padding="none"
             actions={
-              <Badge tone={masterStatus?.local_models_enabled ? "ok" : "warn"}>
-                {masterStatus?.local_models_enabled ? "Category Active" : "Disabled by Env"}
-              </Badge>
+              <StatusDot
+                tone={masterStatus?.local_models_enabled ? "ok" : "warn"}
+                label={masterStatus?.local_models_enabled ? "Active" : "Disabled by Env"}
+              />
             }
           >
             <DataTable
@@ -1645,12 +1625,12 @@ export function AiManagementTab({
 
           <Card
             title="Cloud Models"
-            subtitle="Remote cloud providers with ZDR/no-training enforcement and OpenRouter free-first routing"
             padding="none"
             actions={
-              <Badge tone={masterStatus?.cloud_models_enabled ? "ok" : "warn"}>
-                {masterStatus?.cloud_models_enabled ? "Category Active" : "Disabled by Env"}
-              </Badge>
+              <StatusDot
+                tone={masterStatus?.cloud_models_enabled ? "ok" : "warn"}
+                label={masterStatus?.cloud_models_enabled ? "Active" : "Disabled by Env"}
+              />
             }
           >
             <DataTable
@@ -1873,13 +1853,14 @@ export function AiManagementTab({
                         flexWrap: "wrap",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <code className="fq-mono" style={{ fontWeight: 700, fontSize: 13 }}>
                           {taskType}
                         </code>
-                        <Badge tone={profile.is_active ? "ok" : "neutral"}>
-                          {profile.is_active ? "Active" : "Inactive"}
-                        </Badge>
+                        <StatusDot
+                          tone={profile.is_active ? "ok" : "neutral"}
+                          label={profile.is_active ? "Active" : "Inactive"}
+                        />
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <label
@@ -2607,16 +2588,17 @@ export function AiManagementTab({
                         </code>
                         <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 2 }}>
                           {formatCapabilitiesList(m.capabilities).map((c) => (
-                            <Badge key={c} tone="neutral">
+                            <span key={c} className="fq-admin-cap-chip">
                               {c}
-                            </Badge>
+                            </span>
                           ))}
                         </div>
                       </div>
                       {m.zdr_eligible !== undefined && m.zdr_eligible !== null ? (
-                        <Badge tone={m.zdr_eligible ? "ok" : "warn"}>
-                          {m.zdr_eligible ? "ZDR" : "Non-ZDR"}
-                        </Badge>
+                        <StatusDot
+                          tone={m.zdr_eligible ? "ok" : "warn"}
+                          label={m.zdr_eligible ? "ZDR" : "Non-ZDR"}
+                        />
                       ) : null}
                     </div>
                   ))}

@@ -11,7 +11,6 @@ import {
   UserX,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   Card,
   ConfirmModal,
@@ -21,6 +20,7 @@ import {
   Select,
   type DataTableColumn,
 } from "@feeliq/ui";
+import { StatusDot } from "./StatusDot";
 import {
   changeAdminPassword,
   clearAdminLockout,
@@ -192,9 +192,10 @@ export function SecurityAndAdminsTab({
       key: "is_current",
       header: "Session",
       render: (row) => (
-        <Badge tone={row.is_current ? "ok" : "warn"}>
-          {row.is_current ? "Current session" : "Other session"}
-        </Badge>
+        <StatusDot
+          tone={row.is_current ? "ok" : "neutral"}
+          label={row.is_current ? "Current session" : "Active session"}
+        />
       ),
     },
     {
@@ -292,15 +293,20 @@ export function SecurityAndAdminsTab({
     {
       key: "role",
       header: "Role",
-      render: (row) => <Badge tone="brand">{row.role}</Badge>,
+      render: (row) => (
+        <span style={{ fontSize: 12.5, fontWeight: 500, color: "var(--color-ink-muted)" }}>
+          {row.role}
+        </span>
+      ),
     },
     {
       key: "is_active",
       header: "Status",
       render: (row) => (
-        <Badge tone={row.is_active ? "ok" : "err"}>
-          {row.is_active ? "Active" : "Disabled"}
-        </Badge>
+        <StatusDot
+          tone={row.is_active ? "ok" : "err"}
+          label={row.is_active ? "Active" : "Disabled"}
+        />
       ),
     },
     {

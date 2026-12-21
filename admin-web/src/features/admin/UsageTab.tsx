@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { Download, RefreshCw, Search } from "lucide-react";
-import { Badge, Button, DataTable, Input, Select, type DataTableColumn } from "@feeliq/ui";
+import { Button, DataTable, Input, Select, type DataTableColumn } from "@feeliq/ui";
+import { StatusDot } from "./StatusDot";
 import {
   exportAdminUsageCsv,
   formatAdminDate,
@@ -85,9 +86,9 @@ export function UsageTab({
       key: "event_kind",
       header: "Type",
       render: (row) => (
-        <Badge tone={row.event_kind === "Admin action" ? "warn" : "brand"}>
+        <span style={{ fontSize: 12.5, color: "var(--color-ink-muted)" }}>
           {row.event_kind}
-        </Badge>
+        </span>
       ),
     },
     {
@@ -117,9 +118,10 @@ export function UsageTab({
       key: "success",
       header: "Result",
       render: (row) => (
-        <Badge tone={row.success ? "ok" : "err"}>
-          {row.success ? "Success" : "Failed"}
-        </Badge>
+        <StatusDot
+          tone={row.success ? "ok" : "err"}
+          label={row.success ? "Success" : "Failed"}
+        />
       ),
     },
     {

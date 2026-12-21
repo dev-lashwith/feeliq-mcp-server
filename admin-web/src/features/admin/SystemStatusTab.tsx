@@ -2,7 +2,8 @@
 
 import React from "react";
 import { RefreshCw } from "lucide-react";
-import { Badge, Button, Card } from "@feeliq/ui";
+import { Button, Card } from "@feeliq/ui";
+import { StatusDot } from "./StatusDot";
 import type { AdminSystemStatusResponse } from "./adminClient";
 
 export interface SystemStatusTabProps {
@@ -108,11 +109,11 @@ export function SystemStatusTab({
 
       <Card
         title="Database & Corpus Health"
-        subtitle="Live persistence engine, migrations, and indexed timetable corpus counts"
         actions={
-          <Badge tone={db?.backend ? "ok" : "neutral"}>
-            {db?.backend ? String(db.backend).toUpperCase() : "Checking"}
-          </Badge>
+          <StatusDot
+            tone={db?.backend ? "ok" : "neutral"}
+            label={db?.backend ? String(db.backend).toUpperCase() : "Checking"}
+          />
         }
       >
         <div className="fq-admin-posture-grid">
@@ -127,7 +128,6 @@ export function SystemStatusTab({
 
       <Card
         title="Runtime Security & Cryptographic Posture"
-        subtitle="Configured enforcement thresholds for MCP authentication and admin login protection"
       >
         <div className="fq-admin-posture-grid">
           {securityPosture.map((item) => (
@@ -141,11 +141,11 @@ export function SystemStatusTab({
 
       <Card
         title="Effective Platform Policy"
-        subtitle="Snapshot of active Developer Studio & gateway controls"
         actions={
-          <Badge tone={plat?.maintenance_mode ? "warn" : "ok"}>
-            {plat?.maintenance_mode ? "Maintenance Mode" : "Online"}
-          </Badge>
+          <StatusDot
+            tone={plat?.maintenance_mode ? "warn" : "ok"}
+            label={plat?.maintenance_mode ? "Maintenance" : "Online"}
+          />
         }
       >
         <div className="fq-admin-posture-grid">
