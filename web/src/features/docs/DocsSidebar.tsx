@@ -62,10 +62,11 @@ export function DocsSidebar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search endpoints (Ctrl+K)"
+            placeholder="Search endpoints"
             autoComplete="off"
             spellCheck={false}
             aria-label="Search endpoints"
+            aria-keyshortcuts="Control+K Meta+K"
           />
           {hasSearch ? (
             <button
