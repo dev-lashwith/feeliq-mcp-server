@@ -3,29 +3,23 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  BarChart3,
+  Cpu,
   FileText,
   KeyRound,
   LayoutDashboard,
-  LogOut,
-  RefreshCw,
-  Search,
   ServerCog,
   Shield,
   SlidersHorizontal,
   Users,
 } from "lucide-react";
-import {
-  AppShell,
-  Button,
-  Input,
-  useToast,
-  type AppShellNavGroup,
-} from "@feeliq/ui";
+import { useToast } from "@feeliq/ui";
 import "./admin.css";
 import {
   getAdminMe,
   getAdminMetrics,
   getAdminSystemStatus,
+  getAiMasterStatus,
   getBootstrapStatus,
   getPlatformSettings,
   getStoredAdminToken,
@@ -36,6 +30,7 @@ import {
   listAdminSessions,
   listAdminUsage,
   listAdminUsers,
+  listAiProviders,
   logoutAdmin,
   setAdminUnauthorizedHandler,
   setStoredAdminToken,
@@ -50,7 +45,10 @@ import {
   type AdminPlatformSettings,
   type AdminSessionRecord,
   type AdminSystemStatusResponse,
+  type AIMasterStatus,
+  type AIProviderSummary,
 } from "./adminClient";
+import { AdminShell, type AdminNavItem } from "./AdminShell";
 import { AdminLogin } from "./AdminLogin";
 import { OverviewTab } from "./OverviewTab";
 import { UsersTab } from "./UsersTab";
@@ -60,6 +58,8 @@ import { DocumentsTab } from "./DocumentsTab";
 import { SettingsTab } from "./SettingsTab";
 import { SecurityAndAdminsTab } from "./SecurityAndAdminsTab";
 import { SystemStatusTab } from "./SystemStatusTab";
+import { AiManagementTab } from "./AiManagementTab";
+import { AiAnalyticsTab } from "./AiAnalyticsTab";
 
 export type AdminTabId =
   | "overview"
@@ -67,6 +67,8 @@ export type AdminTabId =
   | "keys"
   | "usage"
   | "documents"
+  | "ai-models"
+  | "ai-analytics"
   | "settings"
   | "security"
   | "status";
@@ -79,6 +81,8 @@ const TAB_TITLES: Record<AdminTabId, string> = {
   keys: "API Keys",
   usage: "Usage & Audit",
   documents: "Documents",
+  "ai-models": "AI Models",
+  "ai-analytics": "AI Analytics",
   settings: "Platform Controls",
   security: "Admins & Security",
   status: "System Status",
@@ -152,6 +156,10 @@ export function AdminConsoleApp() {
     null
   );
 
+  // AI Overview summary (optional, silent fallback)
+  const [aiProvidersSummary, setAiProvidersSummary] = useState<AIProviderSummary[]>([]);
+  const [aiMasterStatus, setAiMasterStatus] = useState<AIMasterStatus | null>(null);
+
   // Security & System Status
   const [sessions, setSessions] = useState<AdminSessionRecord[]>([]);
   const [lockouts, setLockouts] = useState<AdminLockoutRecord[]>([]);
@@ -159,6 +167,7 @@ export function AdminConsoleApp() {
   const [securityLoading, setSecurityLoading] = useState(false);
   const [systemStatus, setSystemStatus] = useState<AdminSystemStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
+  const [aiRefreshSignal, setAiRefreshSignal] = useState(0);
 
   // Keep latest pagination and filter state in a ref so callbacks keep stable identities
   // and never re-trigger initial bootstrap or bypass search debouncing.
@@ -299,16 +308,20 @@ export function AdminConsoleApp() {
     setSecurityLoading(true);
     setStatusLoading(true);
     try {
-      const [sessRes, lockRes, adminRes, sysRes] = await Promise.all([
+      const [sessRes, lockRes, adminRes, sysRes, aiProvRes, aiMasterRes] = await Promise.all([
         listAdminSessions(),
         listAdminLockouts(),
         listAdminAccounts(),
         getAdminSystemStatus(),
+        listAiProviders().catch(() => []),
+        getAiMasterStatus().catch(() => null),
       ]);
       setSessions(sessRes.sessions);
       setLockouts(lockRes.lockouts);
       setAdmins(adminRes.admins);
       setSystemStatus(sysRes);
+      setAiProvidersSummary(aiProvRes);
+      setAiMasterStatus(aiMasterRes);
     } finally {
       setSecurityLoading(false);
       setStatusLoading(false);
@@ -497,6 +510,7 @@ export function AdminConsoleApp() {
 
   const handleRefreshAll = async () => {
     try {
+      setAiRefreshSignal((n) => n + 1);
       await loadAll();
       notify("success", "Dashboard refreshed");
     } catch (err) {
@@ -531,145 +545,107 @@ export function AdminConsoleApp() {
     );
   }
 
-  const pendingBadge =
-    metrics && metrics.pending_users > 0 ? metrics.pending_users : undefined;
-
-  const navGroups: AppShellNavGroup[] = [
+  const navItems: AdminNavItem[] = [
     {
-      label: "Workspace",
-      items: [
-        {
-          id: "overview",
-          label: "Overview",
-          icon: <LayoutDashboard size={16} aria-hidden="true" />,
-        },
-        {
-          id: "users",
-          label: "Users",
-          badge: pendingBadge,
-          icon: <Users size={16} aria-hidden="true" />,
-        },
-        {
-          id: "keys",
-          label: "API Keys",
-          icon: <KeyRound size={16} aria-hidden="true" />,
-        },
-        {
-          id: "usage",
-          label: "Usage & Audit",
-          icon: <Activity size={16} aria-hidden="true" />,
-        },
-        {
-          id: "documents",
-          label: "Documents",
-          icon: <FileText size={16} aria-hidden="true" />,
-        },
-      ],
+      id: "overview",
+      label: "Overview",
+      icon: <LayoutDashboard size={18} aria-hidden="true" />,
     },
     {
-      label: "Operations",
-      items: [
-        {
-          id: "settings",
-          label: "Platform Controls",
-          icon: <SlidersHorizontal size={16} aria-hidden="true" />,
-        },
-        {
-          id: "security",
-          label: "Admins & Security",
-          icon: <Shield size={16} aria-hidden="true" />,
-        },
-        {
-          id: "status",
-          label: "System Status",
-          icon: <ServerCog size={16} aria-hidden="true" />,
-        },
-      ],
+      id: "users",
+      label: "Users",
+      icon: <Users size={18} aria-hidden="true" />,
+    },
+    {
+      id: "keys",
+      label: "API Keys",
+      icon: <KeyRound size={18} aria-hidden="true" />,
+    },
+    {
+      id: "ai-models",
+      label: "AI Models",
+      icon: <Cpu size={18} aria-hidden="true" />,
+    },
+    {
+      id: "ai-analytics",
+      label: "AI Analytics",
+      icon: <BarChart3 size={18} aria-hidden="true" />,
+    },
+    {
+      id: "usage",
+      label: "Audit",
+      icon: <Activity size={18} aria-hidden="true" />,
+    },
+    {
+      id: "documents",
+      label: "Documents",
+      icon: <FileText size={18} aria-hidden="true" />,
+    },
+    {
+      id: "security",
+      label: "Security",
+      icon: <Shield size={18} aria-hidden="true" />,
+    },
+    {
+      id: "status",
+      label: "System",
+      icon: <ServerCog size={18} aria-hidden="true" />,
+    },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: <SlidersHorizontal size={18} aria-hidden="true" />,
     },
   ];
 
-  const brand = (
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <img
-        src="/assets/feeliq-logo.png"
-        alt="FeelIQ"
-        style={{ height: 26, width: "auto", display: "block" }}
-      />
-      <span
-        style={{
-          fontSize: 11,
-          fontWeight: 700,
-          color: "var(--color-brand)",
-          background: "var(--color-brand-soft)",
-          padding: "2px 7px",
-          borderRadius: 6,
-          letterSpacing: "0.02em",
-        }}
-      >
-        Admin
-      </span>
-    </div>
-  );
+  const hour = new Date().getHours();
+  const timeGreeting =
+    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const adminFirstName =
+    (me.display_name || me.email.split("@")[0] || "Admin").split(" ")[0];
+  const topbarHeading =
+    activeTab === "overview"
+      ? `${timeGreeting}, ${adminFirstName}`
+      : TAB_TITLES[activeTab];
+  const topbarSubline =
+    activeTab === "overview"
+      ? (metrics?.failed_calls_24h ?? 0) > 0
+        ? `${metrics?.failed_calls_24h} alert(s) in last 24h`
+        : "All systems operational"
+      : undefined;
 
   return (
-    <AppShell
-      brand={brand}
-      navGroups={navGroups}
-      activeNavId={activeTab}
-      onSelectNav={(id) => setActiveTab(id as AdminTabId)}
-      topbarTitle={TAB_TITLES[activeTab]}
-      topbarSearch={
-        <div className="fq-admin-search-wrap">
-          <Input
-            ref={globalSearchInputRef}
-            aria-label="Global search"
-            type="search"
-            value={globalSearch}
-            onChange={(e) => handleGlobalSearchChange(e.target.value)}
-            placeholder="Search users, keys, docs, or audit events..."
-            leftAddon={<Search size={14} aria-hidden="true" />}
-            rightAddon={<span className="fq-admin-kbd">Ctrl K</span>}
-          />
-        </div>
-      }
-      topbarActions={
-        <>
-          <Button
-            variant="soft"
-            size="sm"
-            onClick={handleRefreshAll}
-            loading={overviewLoading}
-            leftIcon={<RefreshCw size={13} aria-hidden="true" />}
-          >
-            Refresh
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="fq-admin-signout"
-            onClick={handleSignOut}
-            leftIcon={<LogOut size={14} aria-hidden="true" />}
-          >
-            Sign out
-          </Button>
-        </>
-      }
-      sidebarFooter={
-        <div>
-          <div style={{ fontWeight: 600, color: "var(--color-ink)" }}>
-            FeelIQ Control Plane
-          </div>
-          <div style={{ marginTop: 2 }}>PBKDF2-SHA256 · 12h sliding sessions</div>
-        </div>
-      }
+    <AdminShell
+      items={navItems}
+      activeId={activeTab}
+      onSelect={(id) => setActiveTab(id as AdminTabId)}
+      title={topbarHeading}
+      subtitle={topbarSubline}
+      adminName={me.display_name || adminFirstName}
+      adminEmail={me.email}
+      searchValue={globalSearch}
+      onSearchChange={handleGlobalSearchChange}
+      searchInputRef={globalSearchInputRef}
+      refreshing={overviewLoading}
+      onRefresh={handleRefreshAll}
+      hasAlert={Boolean(
+        (metrics?.pending_users ?? 0) > 0 || (metrics?.failed_calls_24h ?? 0) > 0
+      )}
+      onOpenAlerts={() => setActiveTab("usage")}
+      onOpenProfile={() => setActiveTab("security")}
+      onSignOut={handleSignOut}
     >
       {activeTab === "overview" ? (
         <OverviewTab
           metrics={metrics}
           recentActivities={recentActivities}
+          aiProviders={aiProvidersSummary}
+          aiMasterStatus={aiMasterStatus}
           loading={overviewLoading}
           onRefresh={handleRefreshAll}
           onViewUsage={() => setActiveTab("usage")}
+          onOpenAiModels={() => setActiveTab("ai-models")}
+          onOpenKeys={() => setActiveTab("keys")}
         />
       ) : null}
 
@@ -832,6 +808,14 @@ export function AdminConsoleApp() {
         />
       ) : null}
 
+      {activeTab === "ai-models" ? (
+        <AiManagementTab refreshSignal={aiRefreshSignal} onNotify={notify} />
+      ) : null}
+
+      {activeTab === "ai-analytics" ? (
+        <AiAnalyticsTab refreshSignal={aiRefreshSignal} onNotify={notify} />
+      ) : null}
+
       {activeTab === "settings" ? (
         <SettingsTab
           settings={platformSettings}
@@ -870,6 +854,6 @@ export function AdminConsoleApp() {
           }}
         />
       ) : null}
-    </AppShell>
+    </AdminShell>
   );
 }

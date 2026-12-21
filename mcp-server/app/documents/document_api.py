@@ -15,7 +15,8 @@ from ..core.config import MAX_IMAGE_PIXELS, MAX_PDF_PAGES, MAX_UPLOAD_BYTES, PDF
 from ..vision.crop import CropDetectionError, _render_pdf_page, decode_image, detect_timetable_crop, is_pdf
 from ..core.database import database, parse_json_field, require_pg_uuid
 from ..vision.grid import GridDetectionError, analyze_table_grid
-from ..vision.ollama_client import OllamaError, active_ai_model, extract_page_entities
+from ..ai.providers.base import ProviderError
+from ..ai.services.document_ai import active_extraction_model_label, extract_page_entities
 from ..vision.page_analysis import (
     analyze_page_layout,
     extract_legend_from_page,
@@ -646,7 +647,7 @@ async def get_timetable(timetable_id: str) -> dict:
     "/timetables/{timetable_id}/extract",
     tags=["Timetables"],
     summary="Extract a saved timetable",
-    description="Runs the saved crop through grid detection and the configured Ollama vision model. Stores an `ai_original` version; manual corrections remain separate.",
+    description="Runs the saved crop through grid detection and the configured AI vision pipeline. Stores an `ai_original` version; manual corrections remain separate.",
 )
 async def extract_timetable(timetable_id: str) -> dict:
     row = _get_timetable_row(timetable_id)
@@ -657,16 +658,19 @@ async def extract_timetable(timetable_id: str) -> dict:
         raise HTTPException(status_code=500, detail="Could not read the saved timetable crop.")
     ocr_layout = parse_json_field(row["ocr_json"])
     crop_box = parse_json_field(row["crop_json"])
+    auth_info = current_mcp_auth_info.get() or {}
     try:
         table, warnings, confidence = await extract_table_from_crop(
             image,
             parse_json_field(row["metadata_json"], {}),
             ocr_layout=ocr_layout,
             crop_box=crop_box,
+            document_id=str(row["document_id"]) if row.get("document_id") else None,
+            user_id=auth_info.get("user_id"),
         )
     except (GridDetectionError, TableValidationError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    except OllamaError as error:
+    except ProviderError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
     actor = current_mcp_actor()
     with database() as connection:
@@ -785,19 +789,40 @@ async def analyze_original_page(timetable_id: str) -> dict:
         ocr_layout = stored_layout
     crop_box = parse_json_field(row["crop_json"])
     deterministic = extract_legend_from_page(image, ocr_layout, crop_box)
+    auth_info = current_mcp_auth_info.get() or {}
+    source_page_bytes: bytes | None = None
     try:
         if ocr_layout is None:
             if pdf_bytes:
                 with pymupdf.open(stream=pdf_bytes, filetype="pdf") as document:
                     pdf_page = document.load_page(row["page_number"] - 1)
                     ocr_layout = analyze_page_layout(image, pdf_page)
+                    single_doc = pymupdf.open()
+                    single_doc.insert_pdf(document, from_page=row["page_number"] - 1, to_page=row["page_number"] - 1)
+                    source_page_bytes = single_doc.tobytes()
+                    single_doc.close()
             else:
                 ocr_layout = analyze_page_layout(image, None)
             deterministic = extract_legend_from_page(image, ocr_layout, crop_box)
-        raw = await extract_page_entities(image, ocr_layout)
+        elif pdf_bytes:
+            try:
+                with pymupdf.open(stream=pdf_bytes, filetype="pdf") as document:
+                    single_doc = pymupdf.open()
+                    single_doc.insert_pdf(document, from_page=row["page_number"] - 1, to_page=row["page_number"] - 1)
+                    source_page_bytes = single_doc.tobytes()
+                    single_doc.close()
+            except Exception:
+                source_page_bytes = None
+        raw = await extract_page_entities(
+            image,
+            ocr_layout,
+            document_id=str(row["document_id"]) if row.get("document_id") else None,
+            user_id=auth_info.get("user_id"),
+            source_document_bytes=source_page_bytes,
+        )
         ai_extraction = normalize_page_extraction(raw)
         extraction = merge_page_extractions(ai_extraction, deterministic)
-    except OllamaError as error:
+    except ProviderError as error:
         if deterministic["faculty"] or deterministic["subjects"]:
             extraction = deterministic
         else:
@@ -817,7 +842,7 @@ async def analyze_original_page(timetable_id: str) -> dict:
     if extraction["page_details"]:
         existing_metadata = _merge_metadata_defaults(existing_metadata, extraction["page_details"][0])
     actor = current_mcp_actor()
-    model_name = active_ai_model()
+    model_name = active_extraction_model_label()
     with database() as connection:
         connection.execute(
             "UPDATE core.timetables SET metadata_json = %s, updated_by = %s WHERE id = %s",

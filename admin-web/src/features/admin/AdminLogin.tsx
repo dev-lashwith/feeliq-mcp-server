@@ -53,12 +53,7 @@ export function AdminLogin({
             />
           </div>
 
-          <div className="fq-admin-eyebrow">Production control plane</div>
           <h1 className="fq-admin-login-title">Admin sign in</h1>
-          <p className="fq-admin-login-subtitle">
-            Manage API users, scoped and CIDR-restricted MCP keys, active sessions,
-            lockouts, and audit logs.
-          </p>
 
           {!adminConfigured ? (
             <div

@@ -27,3 +27,9 @@ export type { TelemetryChartProps, TelemetryPoint } from "./components/Telemetry
 
 export { AppShell } from "./components/AppShell";
 export type { AppShellNavGroup, AppShellNavItem, AppShellProps } from "./components/AppShell";
+
+export {
+  clampDrawerWidth,
+  computeDrawerWidthFromPointer,
+  computeSidebarResize,
+} from "./components/drawerResize.mjs";

@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { Check, Edit3, Plus, Search, UserCheck, UserX, X } from "lucide-react";
 import {
-  Badge,
   Button,
   ConfirmModal,
   DataTable,
@@ -13,6 +12,7 @@ import {
   Textarea,
   type DataTableColumn,
 } from "@feeliq/ui";
+import { StatusDot } from "./StatusDot";
 import {
   approveAdminApiUser,
   createAdminApiUser,
@@ -205,13 +205,16 @@ export function UsersTab({
       render: (row) => {
         const approval = row.approval_status || "approved";
         const approvalTone =
-          approval === "pending" ? "warn" : approval === "rejected" ? "err" : "brand";
+          approval === "pending" ? "warn" : approval === "rejected" ? "err" : "ok";
         return (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Badge tone={row.is_active ? "ok" : "err"}>
-              {row.is_active ? "Active" : "Suspended"}
-            </Badge>
-            <Badge tone={approvalTone}>{approval}</Badge>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <StatusDot
+              tone={row.is_active ? "ok" : "err"}
+              label={row.is_active ? "Active" : "Suspended"}
+            />
+            {approval !== "approved" ? (
+              <StatusDot tone={approvalTone} label={approval} />
+            ) : null}
           </div>
         );
       },

@@ -1,4 +1,24 @@
 import { formatAdminApiError } from "./adminErrors.mjs";
+import {
+  buildAiAnalyticsPath,
+  buildAiGuardrailsPath,
+  buildAiMasterStatusPath,
+  buildAiProviderModelTogglePath,
+  buildAiProviderModelsPath,
+  buildAiProviderPath,
+  buildAiProviderProbePath,
+  buildAiProviderRefreshModelsPath,
+  buildAiProvidersPath,
+  buildAiProviderTestPath,
+  buildAiRoutingProfilePath,
+  buildAiRoutingProfilesPath,
+  buildAiSettingsPath,
+  buildAiVersionRollbackPath,
+  buildAiVersionsPath,
+  buildProviderCreatePayload,
+  buildProviderProbePayload,
+  buildProviderUpdatePayload,
+} from "./aiClientHelpers.mjs";
 
 export { formatAdminApiError };
 
@@ -663,4 +683,441 @@ export async function clearAdminLockout(
 
 export async function getAdminSystemStatus(): Promise<AdminSystemStatusResponse> {
   return adminRequest<AdminSystemStatusResponse>("/admin/system-status");
+}
+
+// ---------------------------------------------------------------------------
+// FeelIQ AI Core Control Plane & Analytics
+// ---------------------------------------------------------------------------
+
+export type AIProviderCategory = "local" | "cloud";
+
+export type AIProviderType =
+  | "ollama"
+  | "lmstudio"
+  | "vllm"
+  | "custom_local"
+  | "openrouter"
+  | "gemini"
+  | "sarvam"
+  | "openai"
+  | "groq"
+  | "custom_cloud";
+
+export type AIProviderStatus = "untested" | "connected" | "error" | "disabled";
+
+export type AIRoutingMode =
+  | "auto"
+  | "local_only"
+  | "cloud_only"
+  | "local_first"
+  | "cloud_first";
+
+export type AITaskType =
+  | "text"
+  | "vision"
+  | "document"
+  | "ocr"
+  | "table_extraction"
+  | "reasoning"
+  | "embedding"
+  | "classification";
+
+export type AIPreferredCategory =
+  | "auto"
+  | "local"
+  | "cloud"
+  | "local_only"
+  | "cloud_only";
+
+export type AIPiiMode = "none" | "redact_sensitive" | "block_external";
+
+export type AIGuardrailScope = "system" | "ai" | "output";
+
+export type AIAnalyticsWindow = "24h" | "7d" | "30d";
+
+export interface AIMasterStatus {
+  local_models_enabled: boolean;
+  cloud_models_enabled: boolean;
+  config_version: number;
+  encryption_key_source: string;
+  encryption_configured: boolean;
+  default_routing_mode: AIRoutingMode;
+  require_zdr_for_cloud: boolean;
+  deny_training_providers: boolean;
+  enable_pii_protection: boolean;
+  providers_count: number;
+  active_providers_count: number;
+}
+
+export interface AIModelCapabilities {
+  text: boolean;
+  vision: boolean;
+  pdf: boolean;
+  json_output: boolean;
+  function_calling: boolean;
+  embeddings: boolean;
+  reasoning: boolean;
+  ocr: boolean;
+}
+
+export interface AIModelSummary {
+  id: string;
+  provider_id: string;
+  model_id: string;
+  display_name: string;
+  capabilities_json: AIModelCapabilities;
+  context_length: number | null;
+  pricing_json: Record<string, unknown>;
+  zdr_eligible: boolean | null;
+  privacy_checked_at: string | null;
+  is_enabled: boolean;
+  created_by: string;
+  updated_by: string;
+}
+
+export interface AIProbedModel {
+  model_id: string;
+  display_name?: string;
+  capabilities?: Partial<AIModelCapabilities>;
+  context_length?: number | null;
+  pricing?: Record<string, unknown>;
+  zdr_eligible?: boolean | null;
+}
+
+export interface AIProviderSummary {
+  id: string;
+  name: string;
+  provider_type: AIProviderType;
+  category: AIProviderCategory;
+  base_url: string;
+  has_api_key: boolean;
+  key_hint: string;
+  selected_model: string;
+  extra_headers_json: Record<string, string>;
+  settings_json: Record<string, unknown>;
+  zdr_attested: boolean;
+  no_training_attested: boolean;
+  privacy_notes: string;
+  attested_by: string | null;
+  attested_at: string | null;
+  is_active: boolean;
+  is_default: boolean;
+  priority: number;
+  status: AIProviderStatus;
+  last_error: string | null;
+  last_tested_at: string | null;
+  created_by: string;
+  updated_by: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface AIProviderCreatePayload {
+  name: string;
+  provider_type: AIProviderType;
+  category: AIProviderCategory;
+  base_url?: string;
+  api_key?: string | null;
+  selected_model?: string;
+  extra_headers_json?: Record<string, string>;
+  settings_json?: Record<string, unknown>;
+  zdr_attested?: boolean;
+  no_training_attested?: boolean;
+  privacy_notes?: string;
+  is_active?: boolean;
+  is_default?: boolean;
+  priority?: number;
+  discovered_models?: AIProbedModel[];
+}
+
+export interface AIProviderUpdatePayload {
+  name?: string;
+  base_url?: string;
+  api_key?: string | null;
+  clear_api_key?: boolean;
+  selected_model?: string;
+  extra_headers_json?: Record<string, string>;
+  settings_json?: Record<string, unknown>;
+  zdr_attested?: boolean;
+  no_training_attested?: boolean;
+  privacy_notes?: string;
+  is_active?: boolean;
+  is_default?: boolean;
+  priority?: number;
+}
+
+export interface AIProviderProbePayload {
+  provider_type: AIProviderType;
+  category: AIProviderCategory;
+  base_url?: string;
+  api_key?: string | null;
+  provider_id?: string | null;
+  selected_model?: string;
+  extra_headers_json?: Record<string, string>;
+  settings_json?: Record<string, unknown>;
+}
+
+export interface AIConnectionTestResult {
+  ok: boolean;
+  status: string;
+  message: string;
+  latency_ms: number;
+  discovered_models: number;
+  models: AIProbedModel[];
+}
+
+export interface AISettingsPayload {
+  config_version?: number | null;
+  default_routing_mode: AIRoutingMode;
+  default_timeout_seconds: number;
+  monthly_budget_usd: number | null;
+  daily_budget_usd: number | null;
+  require_zdr_for_cloud: boolean;
+  deny_training_providers: boolean;
+  enable_pii_protection: boolean;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AIRoutingProfilePayload {
+  task_type: AITaskType;
+  preferred_category: AIPreferredCategory;
+  preferred_provider_id: string | null;
+  preferred_model_id: string | null;
+  allow_paid_fallback: boolean;
+  max_retries: number;
+  pii_mode: AIPiiMode;
+  require_output_validation: boolean;
+  is_active: boolean;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AIRoutingProfileUpdatePayload {
+  task_type?: AITaskType;
+  preferred_category?: AIPreferredCategory;
+  preferred_provider_id?: string | null;
+  preferred_model_id?: string | null;
+  allow_paid_fallback?: boolean;
+  max_retries?: number;
+  pii_mode?: AIPiiMode;
+  require_output_validation?: boolean;
+  is_active?: boolean;
+}
+
+export interface AIGuardrailPayload {
+  policy_key: string;
+  scope: AIGuardrailScope;
+  config_json: Record<string, unknown>;
+  is_enabled: boolean;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AIConfigVersionSummary {
+  version_number: number;
+  summary: string;
+  created_by: string;
+  created_at: string | null;
+  snapshot_json?: Record<string, unknown> | null;
+}
+
+export interface AIRollbackResponse {
+  rolled_back_to: number;
+  config_version: number;
+}
+
+export interface AIAnalyticsModelRow {
+  resolved_model: string;
+  provider_type: string;
+  is_free: boolean;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  tokens: number;
+  cost_usd: number;
+  avg_latency_ms: number;
+  failures: number;
+}
+
+export interface AIAnalyticsFailureRow {
+  id: string;
+  provider_id: string | null;
+  provider_name: string;
+  provider_type: string;
+  model_id: string;
+  task_type: string;
+  failure_kind: string;
+  error_summary: string;
+  created_at: string | null;
+}
+
+export interface AIAnalyticsResponse {
+  window: AIAnalyticsWindow | string;
+  total_requests: number;
+  local_requests: number;
+  cloud_requests: number;
+  free_requests: number;
+  paid_requests: number;
+  failed_requests: number;
+  failure_rate: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  reported_cost_usd: number;
+  total_cost_usd: number;
+  avg_latency_ms: number;
+  by_model: AIAnalyticsModelRow[];
+  recent_failures: AIAnalyticsFailureRow[];
+}
+
+export async function getAiMasterStatus(): Promise<AIMasterStatus> {
+  return adminRequest<AIMasterStatus>(buildAiMasterStatusPath());
+}
+
+export async function listAiProviders(): Promise<AIProviderSummary[]> {
+  return adminRequest<AIProviderSummary[]>(buildAiProvidersPath());
+}
+
+export async function createAiProvider(
+  payload: AIProviderCreatePayload
+): Promise<AIProviderSummary> {
+  return adminRequest<AIProviderSummary>(buildAiProvidersPath(), {
+    method: "POST",
+    body: JSON.stringify(buildProviderCreatePayload(payload)),
+  });
+}
+
+export async function updateAiProvider(
+  providerId: string,
+  payload: AIProviderUpdatePayload
+): Promise<AIProviderSummary> {
+  return adminRequest<AIProviderSummary>(buildAiProviderPath(providerId), {
+    method: "PATCH",
+    body: JSON.stringify(buildProviderUpdatePayload(payload)),
+  });
+}
+
+export async function deleteAiProvider(
+  providerId: string
+): Promise<{ deleted: boolean; id: string }> {
+  return adminRequest<{ deleted: boolean; id: string }>(
+    buildAiProviderPath(providerId),
+    { method: "DELETE" }
+  );
+}
+
+export async function probeAiProvider(
+  payload: AIProviderProbePayload
+): Promise<AIConnectionTestResult> {
+  return adminRequest<AIConnectionTestResult>(buildAiProviderProbePath(), {
+    method: "POST",
+    body: JSON.stringify(buildProviderProbePayload(payload)),
+  });
+}
+
+export async function testAiProvider(
+  providerId: string
+): Promise<AIConnectionTestResult> {
+  return adminRequest<AIConnectionTestResult>(buildAiProviderTestPath(providerId), {
+    method: "POST",
+  });
+}
+
+export async function refreshAiProviderModels(
+  providerId: string
+): Promise<AIModelSummary[]> {
+  return adminRequest<AIModelSummary[]>(
+    buildAiProviderRefreshModelsPath(providerId),
+    { method: "POST" }
+  );
+}
+
+export async function listAiProviderModels(
+  providerId: string,
+  params?: { q?: string; capability?: string; zdr_only?: boolean }
+): Promise<AIModelSummary[]> {
+  return adminRequest<AIModelSummary[]>(
+    buildAiProviderModelsPath(providerId, params)
+  );
+}
+
+export async function toggleAiProviderModel(
+  providerId: string,
+  modelRowId: string,
+  isEnabled: boolean
+): Promise<AIModelSummary> {
+  return adminRequest<AIModelSummary>(
+    buildAiProviderModelTogglePath(providerId, modelRowId),
+    {
+      method: "PATCH",
+      body: JSON.stringify({ is_enabled: isEnabled }),
+    }
+  );
+}
+
+export async function getAiSettings(): Promise<AISettingsPayload> {
+  return adminRequest<AISettingsPayload>(buildAiSettingsPath());
+}
+
+export async function updateAiSettings(
+  payload: AISettingsPayload
+): Promise<AISettingsPayload> {
+  return adminRequest<AISettingsPayload>(buildAiSettingsPath(), {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listAiRoutingProfiles(): Promise<AIRoutingProfilePayload[]> {
+  return adminRequest<AIRoutingProfilePayload[]>(buildAiRoutingProfilesPath());
+}
+
+export async function updateAiRoutingProfile(
+  taskType: AITaskType,
+  payload: AIRoutingProfileUpdatePayload
+): Promise<AIRoutingProfilePayload> {
+  return adminRequest<AIRoutingProfilePayload>(buildAiRoutingProfilePath(taskType), {
+    method: "PUT",
+    body: JSON.stringify({ ...payload, task_type: taskType }),
+  });
+}
+
+export async function listAiGuardrails(): Promise<AIGuardrailPayload[]> {
+  return adminRequest<AIGuardrailPayload[]>(buildAiGuardrailsPath());
+}
+
+export async function updateAiGuardrails(
+  payload: AIGuardrailPayload | AIGuardrailPayload[]
+): Promise<AIGuardrailPayload | AIGuardrailPayload[]> {
+  return adminRequest<AIGuardrailPayload | AIGuardrailPayload[]>(
+    buildAiGuardrailsPath(),
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function listAiConfigVersions(params?: {
+  limit?: number;
+  include_snapshot?: boolean;
+}): Promise<AIConfigVersionSummary[]> {
+  return adminRequest<AIConfigVersionSummary[]>(buildAiVersionsPath(params));
+}
+
+export async function rollbackAiConfigVersion(
+  versionNumber: number
+): Promise<AIRollbackResponse> {
+  return adminRequest<AIRollbackResponse>(
+    buildAiVersionRollbackPath(versionNumber),
+    { method: "POST" }
+  );
+}
+
+export async function getAiAnalytics(
+  window: AIAnalyticsWindow = "24h"
+): Promise<AIAnalyticsResponse> {
+  return adminRequest<AIAnalyticsResponse>(buildAiAnalyticsPath(window));
 }

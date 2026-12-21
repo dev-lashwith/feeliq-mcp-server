@@ -6,6 +6,8 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from .admin_api import router as admin_router
+from ..ai.admin.routes import router as ai_admin_router
+from ..ai.core.registry import seed_legacy_providers_from_env
 from ..security.admin_security import bootstrap_admin
 from ..core.database import database, initialize_database
 
@@ -14,6 +16,7 @@ from ..core.database import database, initialize_database
 async def lifespan(_app: FastAPI):
     initialize_database()
     bootstrap_admin()
+    seed_legacy_providers_from_env()
     yield
 
 
@@ -25,6 +28,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(admin_router)
+app.include_router(ai_admin_router)
 
 
 @app.middleware("http")

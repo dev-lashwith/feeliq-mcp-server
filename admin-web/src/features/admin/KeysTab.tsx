@@ -12,7 +12,6 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   ConfirmModal,
   DataTable,
@@ -20,9 +19,9 @@ import {
   Modal,
   Select,
   Textarea,
-  type BadgeTone,
   type DataTableColumn,
 } from "@feeliq/ui";
+import { StatusDot, type StatusDotTone } from "./StatusDot";
 import {
   createAdminKey,
   deleteAdminKey,
@@ -54,7 +53,7 @@ export interface KeysTabProps {
   onNotify: (variant: "success" | "error" | "info", title: string, description?: string) => void;
 }
 
-function getKeyStatusBadge(key: AdminApiKey): { label: string; tone: BadgeTone } {
+function getKeyStatusBadge(key: AdminApiKey): { label: string; tone: StatusDotTone } {
   if (key.status === "revoked") return { label: "Revoked", tone: "err" };
   if (key.status === "expired") return { label: "Expired", tone: "warn" };
   if (key.expires_at && new Date(key.expires_at) <= new Date()) {
@@ -314,7 +313,11 @@ export function KeysTab({
     {
       key: "scope",
       header: "Scope",
-      render: (row) => <Badge tone="accent">{row.scope || "approve"}</Badge>,
+      render: (row) => (
+        <span className="fq-mono" style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
+          {row.scope || "approve"}
+        </span>
+      ),
     },
     {
       key: "limits",
@@ -335,7 +338,7 @@ export function KeysTab({
       header: "Status",
       render: (row) => {
         const badge = getKeyStatusBadge(row);
-        return <Badge tone={badge.tone}>{badge.label}</Badge>;
+        return <StatusDot tone={badge.tone} label={badge.label} />;
       },
     },
     {

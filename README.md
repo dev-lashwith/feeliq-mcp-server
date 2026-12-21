@@ -2,7 +2,7 @@
 
 **Timetable Analyzer** is a production-ready **Model Context Protocol (MCP)** server and self-service **Developer Studio** platform by **FeelIQ Technologies** for turning academic timetable PDFs and images into structured, queryable, conflict-checked schedules and Excel workbooks.
 
-It detects timetable grids with OpenCV (including tight or pre-cropped screenshots), transcribes cells via a positioned digital-PDF fast path paired with selectable vision OCR (**Ollama** local container, **Groq**, or **OpenRouter**), extracts full header metadata, subjects, faculty legends, and relationships (`full-page-v2`), indexes normalized schedule slots for instant free-faculty, free-room, workload, and clash queries, and runs on **local PostgreSQL 18** with persistent `/data` storage (or optional remote Supabase Storage).
+It detects timetable grids with OpenCV (including tight or pre-cropped screenshots), transcribes cells via a positioned digital-PDF fast path paired with **FeelIQ AI Core** multi-provider vision & document OCR (local **Ollama** / **LM Studio** / **vLLM** and cloud **OpenRouter**, **Gemini**, **Sarvam**, **OpenAI**, or **Groq** with privacy/ZDR guardrails and health-aware fallback), extracts full header metadata, subjects, faculty legends, and relationships (`full-page-v2`), indexes normalized schedule slots for instant free-faculty, free-room, workload, and clash queries, and runs on **local PostgreSQL 18** with persistent `/data` storage (or optional remote Supabase Storage).
 
 ---
 
@@ -19,7 +19,7 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 | `/studio/api/*` | Studio Session | Self-service REST endpoints (`/public-config`, `/signup`, `/login`, `/logout`, `/me`, `/account`, `/overview`, `/keys`, `/usage`, `/timetables`, `/playground/run`) proxied to `mcp-api` with CSRF protection and per-user IDOR/quota isolation. |
 | `GET /mcp/docs` | Public | Interactive MCP API Reference with clickable AI client setup guides and Terminal `Try` playground (`web` Next.js App Router). |
 | `GET /openapi.json` | Public | OpenAPI 3.1 schema generated dynamically from the live FastMCP tool registry (`mcp_openapi.py`), proxied to `mcp-api`. |
-| `GET /health` | Public | Server readiness, active AI provider (`ollama` / `groq` / `openrouter`), reachability, and configured model check, proxied to `mcp-api`. |
+| `GET /health` | Public | Server readiness, AI Core category switches (`LOCAL_MODELS` / `CLOUD_MODELS`), active/default provider reachability, and configured model check, proxied to `mcp-api`. |
 | `POST /mcp` | Bearer Key | Canonical **MCP Streamable HTTP** JSON-RPC endpoint (`tools/list`, `tools/call`, `resources/read`, `prompts/get`), proxied to `mcp-api`. |
 | `POST /mcp/tools/{tool_name}` | Bearer Key | REST wrapper executing any registered MCP tool with JSON arguments, proxied to `mcp-api`. |
 | `GET /mcp/auth-check` | Bearer Key | Validates whether an `Authorization: Bearer <api-key>` token is active. |
@@ -41,6 +41,7 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 | `GET/DELETE /admin/documents` | Admin Token | Moderate stored PDF/image datasets and cascade-delete DB records alongside stored objects/files. |
 | `GET/PUT /admin/platform/settings` | Admin Token | Live governance toggles: `allow_public_signup`, `require_signup_approval`, `default_user_max_keys`, `default_rate_limit_per_min`, `maintenance_mode` (HTTP `503`), and `platform_announcement`. |
 | `/admin/admins`, `/sessions`, `/security/lockouts` | Admin Token | Multi-admin role directory (`superadmin` / `admin`), active session inspection, force logout (`logout-all`), and brute-force lockout clearing. |
+| `/admin/ai/*` (`AI Models` & `AI Analytics` tabs) | Admin Token | Centralized **FeelIQ AI Core** control plane: master switches (`master-status`), encrypted provider credentials & privacy attestations (`/providers`, `/probe`, `/test`, `/refresh-models`), global routing/budget/ZDR settings (`/settings`), per-task routing profiles (`/routing-profiles/{task_type}`), guardrail policies (`/guardrails/{policy_key}`), versioned config snapshots & rollback (`/versions`), and token/cost/latency/failure telemetry (`/analytics`). |
 
 ---
 
@@ -50,7 +51,7 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 - **API & MCP Server (`mcp-server/app/`):** Python 3.12+, FastAPI, Starlette, official `mcp` SDK (`FastMCP` Streamable HTTP), organized into domain packages (`admin/`, `api/`, `core/`, `documents/`, `mcp/`, `schedules/`, `security/`, `studio/`, `vision/`)
 - **Database:** **PostgreSQL 18** (`postgres:18-alpine` in Docker Compose or external `DATABASE_URL`) via `psycopg[binary,pool]` (`ConnectionPool` tuned with `prepare_threshold=None`)
 - **Object Storage:** Persistent local storage (`TIMETABLE_STORAGE_DIR` / Docker `timetable-data` volume), with optional **Supabase Storage** (`timetable-files` bucket over `httpx` REST API)
-- **Vision & OCR:** Configurable provider toggle supporting **Ollama** (`minicpm-v4.6:latest`), **Groq** (`qwen/qwen3.8-27b` with proactive TPM pacing & batched JPEG sheets), or **OpenRouter** (`qwen/qwen2.5-vl-72b-instruct`, `nvidia/nemotron-3.5-super-vl:free`, etc., with `reasoning: {enabled: false}` for thinking models), paired with PyMuPDF (`pymupdf`) positioned digital PDF word mapping and optional Tesseract OCR fallback
+- **Vision & OCR (FeelIQ AI Core):** Centralized multi-provider AI router controlled by `LOCAL_MODELS` / `CLOUD_MODELS` and the Admin Console (**AI Models** & **AI Analytics** tabs). Supports local providers (**Ollama** `minicpm-v4.6:latest`, **LM Studio**, **vLLM**, custom OpenAI-compatible) and cloud providers (**OpenRouter**, **Gemini**, **Sarvam**, **OpenAI**, **Groq**) with Fernet-encrypted API keys (`AI_ENCRYPTION_KEY`), Zero-Data-Retention (ZDR) & no-training attestations, timetable-aware PII redaction, per-task routing profiles, health-aware cooldown/fallback, and cost/usage tracking — paired with PyMuPDF (`pymupdf`) positioned digital PDF word mapping and optional Tesseract OCR fallback
 - **Computer Vision:** OpenCV (`opencv-python-headless`) and NumPy for contour/Hough crop detection, perspective rectification, and merged-cell grid reconstruction
 - **Schedule Intelligence:** Deterministic timetable & multi-batch lab parser (`schedule_parser.py`) + cross-timetable query/clash engine (`schedule_queries.py`)
 - **Export & UI:** Single-table and consolidated 4-sheet `.xlsx` export via `openpyxl`; FeelIQ V10 Next.js web applications (`web` & `admin-web`)
@@ -61,10 +62,10 @@ The platform pairs two **Next.js 15** frontends (`web` & `admin-web`, built on t
 
 - **Node.js:** 22.0 or newer (for local Next.js `web` & `admin-web` workspaces)
 - **Python:** 3.10 or newer (tested on Python 3.12+ / 3.15 in `.venv`)
-- **AI Vision Provider (choose ONE in `.env`):**
-  - **Ollama (local / Docker):** `USE_OLLAMA_MODEL=true` (uses the Compose `ollama` container automatically, or run `ollama pull minicpm-v4.6:latest` locally)
-  - **Groq:** `USE_GROQ_MODEL=true` + `GROQ_API_KEY=...` (default model `qwen/qwen3.8-27b`)
-  - **OpenRouter:** `USE_OPENROUTER_MODEL=true` + `OPENROUTER_API_KEY=...` (vision-capable model such as `qwen/qwen2.5-vl-72b-instruct` or `nvidia/nemotron-3.5-super-vl:free`)
+- **AI Providers (FeelIQ AI Core):** Controlled via two master category switches in `.env` (`LOCAL_MODELS` and `CLOUD_MODELS`):
+  - **Local AI (`LOCAL_MODELS=true`):** Uses the Compose `ollama` container (`minicpm-v4.6:latest`) or local Ollama / LM Studio / vLLM endpoints configured in Admin Console -> **AI Models**.
+  - **Cloud AI (`CLOUD_MODELS=true`):** Enables cloud providers (**OpenRouter**, **Gemini**, **Sarvam**, **OpenAI**, **Groq**) configured and privacy-attested in Admin Console -> **AI Models** (or seeded once from `.env` on initial boot).
+  - **CPU / Cloud-Only vs. NVIDIA GPU:** Default Docker Compose runs everywhere without requiring a GPU (`LOCAL_MODELS=false` skips Ollama model pulls and `mcp-api` starts without waiting for `ollama`); use `docker-compose.gpu.yml` to attach NVIDIA GPUs to `ollama`.
 - **PostgreSQL 18:** Included automatically in `docker-compose.yml` (`postgres:18-alpine` on `127.0.0.1:5432`) for Docker Compose and local `uvicorn`/`pytest` runs.
 - **Tesseract OCR (optional):** Available on `PATH` for OCR cues on scanned PDFs.
 - **Docker Desktop (recommended):** Runs the complete 6-service stack (`postgres`, `ollama`, `mcp-api`, `admin-api`, `web`, `admin-web`).
@@ -84,7 +85,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Edit `mcp-server/.env`:
-1. Set **exactly one** vision provider flag to `true` (`USE_OLLAMA_MODEL`, `USE_GROQ_MODEL`, or `USE_OPENROUTER_MODEL`) and fill its API key/model if using a cloud provider.
+1. Set master AI category switches `LOCAL_MODELS` (`true`/`false`) and `CLOUD_MODELS` (`true`/`false`), plus optional `AI_ENCRYPTION_KEY` (used to Fernet-encrypt provider API keys stored in PostgreSQL). Optional `OLLAMA_*`, `GROQ_*`, and `OPENROUTER_*` variables act as initial DB seed values on first boot; once initialized, manage providers, models, routing profiles, and guardrails in the Admin Console (**AI Models** tab).
 2. Set `ADMIN_BOOTSTRAP_EMAIL` and a unique `ADMIN_BOOTSTRAP_PASSWORD` (minimum 12 characters).
 3. Ensure `DATABASE_URL` points to your running PostgreSQL 18 instance (default `postgresql://postgres:feeliq_local_pg_2026@127.0.0.1:5432/postgres` matches the Docker Compose `postgres` container).
 
@@ -138,21 +139,26 @@ From the project root in PowerShell (runs `postgres`, `ollama`, conditional `oll
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 # Edit .env: set ADMIN_BOOTSTRAP_PASSWORD (>= 12 chars), POSTGRES_PASSWORD,
-# and set ONLY ONE of USE_OLLAMA_MODEL, USE_GROQ_MODEL, or USE_OPENROUTER_MODEL to true
+# LOCAL_MODELS / CLOUD_MODELS, and optionally AI_ENCRYPTION_KEY
+
+# Default startup (CPU / cloud-only hosts — no NVIDIA GPU required):
 docker compose up --build -d
+
+# NVIDIA GPU hosts (attaches host GPUs to the `ollama` container):
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build -d
 ```
 
 Useful Compose commands:
 
 ```powershell
-docker compose logs -f ollama-init   # monitor first-boot Ollama download (skipped if Groq/OpenRouter is active)
+docker compose logs -f ollama-init   # monitor first-boot Ollama download (exits 0 immediately when LOCAL_MODELS=false)
 docker compose logs -f web admin-web
 docker compose logs -f mcp-api admin-api
 docker compose down
 ```
 
-- When `USE_OLLAMA_MODEL=true`, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume; when `USE_GROQ_MODEL=true` or `USE_OPENROUTER_MODEL=true`, `ollama-init` exits cleanly without downloading weights.
-- `mcp-api` loads the `USE_*` provider toggles from root `.env` via `env_file` so stale shell environment variables cannot override `.env`.
+- When `LOCAL_MODELS=true`, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume; when `LOCAL_MODELS=false`, `ollama-init` exits `0` immediately without downloading weights, and `mcp-api` starts cleanly without waiting on `ollama` (`mcp-api` depends only on `postgres`).
+- `LOCAL_MODELS`, `CLOUD_MODELS`, and `AI_ENCRYPTION_KEY` are shared into `mcp-api` and `admin-api` via `x-shared-env` (and `mcp-api` also loads root `.env` via `env_file`), while live provider configs, models, routing profiles, and guardrails are persisted in PostgreSQL (`ai.*` tables) and managed from Admin Console -> **AI Models**.
 - `mcp-api` (`:8000`) and `admin-api` (`:8001`) are exposed only on the internal Compose network (`expose`, with `TRUST_PROXY_HEADERS=true`).
 - `web` binds `${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000` (`http://localhost:8000`) and `admin-web` binds `127.0.0.1:${ADMIN_PORT:-8001}:3001` (`http://localhost:8001`). Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `web` on your local network (place behind an HTTPS reverse proxy on untrusted networks, set `TRUST_UPSTREAM_PROXY=true` only when behind that trusted proxy, and keep `admin-web` local).
 - PostgreSQL 18 data persists in `postgres-data` (`/var/lib/postgresql`), uploaded PDFs/images/crops persist in `timetable-data` (`/data`), and Ollama weights persist in `ollama-data`.
@@ -163,7 +169,7 @@ docker compose down
   ```powershell
   docker exec -it timetable_analyzer-test-1-postgres-1 psql -U postgres -d postgres
   ```
-  Run `\dn` for schemas and `\dt access.*` / `\dt core.*` / `\dt schedule.*` for tables (user accounts, sessions, and API keys live in **`access`**, not `auth`).
+  Run `\dn` for schemas and `\dt access.*` / `\dt core.*` / `\dt schedule.*` / `\dt ai.*` for tables (user accounts, sessions, and API keys live in **`access`**, not `auth`; AI Core providers, models, routing, guardrails, and telemetry live in **`ai`**).
 - **Desktop GUI (DBeaver / pgAdmin / VS Code):** Connect to `127.0.0.1:5432`, database `postgres`, user `postgres`, password `POSTGRES_PASSWORD`.
 - **Quick Web UI (Adminer):**
   ```powershell
@@ -307,7 +313,7 @@ curl.exe http://localhost:8000/mcp/whoami -H "Authorization: Bearer YOUR_API_KEY
 | `get_timetable` | `read` | Retrieve a saved timetable, source-page details, version history, and latest legend extraction. |
 | `get_page_image` | `read` | Return a saved `source` page or `crop` image as base64 PNG. |
 | `set_manual_crop` | `extract` | Save manual crop coordinates (`x`, `y`, `width`, `height`) and optional metadata. |
-| `extract_timetable` | `extract` | Run grid reconstruction, digital-PDF fast path, and active vision provider OCR (Ollama, Groq, or OpenRouter) on a saved crop and sync schedule slots. |
+| `extract_timetable` | `extract` | Run grid reconstruction, digital-PDF fast path, and FeelIQ AI Core vision routing on a saved crop and sync schedule slots. |
 | `analyze_faculty_table` | `extract` | Extract header metadata, subjects, faculty legends, and subject-faculty-batch-room relationships (`full-page-v2`). |
 | `save_timetable_corrections` | `extract` | Save an edited timetable as a new `corrected` version (preserving `ai_original`) and re-sync slots. |
 | `approve_timetable` | `approve` | Approve a reviewed timetable version (optionally supplying edited table/metadata) and re-sync slots. |
@@ -330,7 +336,7 @@ curl.exe http://localhost:8000/mcp/whoami -H "Authorization: Bearer YOUR_API_KEY
 | --- | --- | --- |
 | `export_timetable` | `read` | Export a single validated timetable JSON payload to an Excel (`.xlsx`) workbook (base64). |
 | `export_campus_schedule_report` | `read` | Export a consolidated 4-sheet `.xlsx` report (`Timetables Overview`, `Master Schedule`, `Faculty Workload`, `Clash Audit`). |
-| `check_backend_status` | `read` | Backend/admin diagnostic checking the active AI provider (`ollama` / `groq` / `openrouter`), reachability, and configured model. |
+| `check_backend_status` | `read` | Backend/admin diagnostic checking active AI Core switches (`LOCAL_MODELS` / `CLOUD_MODELS`), provider reachability, and configured models. |
 
 ### MCP Resources, Prompts & Security Controls
 - **Resources (4):** `timetable://list`, `timetable://{timetable_id}`, `schedule://clashes`, `schedule://workload`
@@ -356,24 +362,24 @@ Settings for Docker Compose are loaded from the root `.env` (see [.env.example](
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `USE_OLLAMA_MODEL` | `true` (if Groq & OpenRouter are `false`) | Enable local/Docker Ollama vision provider (only one `USE_*` flag may be `true`). |
-| `USE_GROQ_MODEL` | `false` | Enable Groq OpenAI-compatible vision API. |
-| `USE_OPENROUTER_MODEL` | `false` | Enable OpenRouter OpenAI-compatible vision API. |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the Ollama server (`http://ollama:11434` inside Compose). |
-| `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Ollama vision model used for timetable and legend extraction. |
-| `OLLAMA_TIMEOUT_SECONDS` | `180` | Request timeout (seconds) for Ollama inference calls. |
-| `OLLAMA_CONCURRENCY` | `4` | Concurrent worker threads used during Ollama cell vision transcription. |
-| `GROQ_API_KEY` | unset | Groq API key (required when `USE_GROQ_MODEL=true`). |
-| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Groq OpenAI-compatible base URL. |
-| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Groq vision model ID. |
-| `GROQ_TIMEOUT_SECONDS` | `60` | Request timeout (seconds) for Groq calls. |
-| `GROQ_CONCURRENCY` | `1` | Concurrent threads for Groq batch requests (`1` recommended on free TPM tiers). |
-| `OPENROUTER_API_KEY` | unset | OpenRouter API key (required when `USE_OPENROUTER_MODEL=true`). |
-| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter base URL. |
-| `OPENROUTER_MODEL` | `qwen/qwen2.5-vl-72b-instruct` | Vision-capable OpenRouter model ID (e.g. `qwen/qwen2.5-vl-72b-instruct`, `nvidia/nemotron-3.5-super-vl:free`). |
-| `OPENROUTER_TIMEOUT_SECONDS` | `90` | Request timeout (seconds) for OpenRouter calls. |
-| `OPENROUTER_CONCURRENCY` | `2` | Concurrent threads for OpenRouter batch requests. |
-| `OPENROUTER_APP_NAME` / `OPENROUTER_SITE_URL` | `FeelIQ Timetable Analyzer` / `http://localhost:8000` | Optional `X-Title` / `HTTP-Referer` headers sent to OpenRouter. |
+| `LOCAL_MODELS` | `true` | Master switch enabling local AI providers (Ollama, LM Studio, vLLM, custom local) and Compose `ollama-init` model pull. |
+| `CLOUD_MODELS` | `false` | Master switch enabling cloud AI providers (OpenRouter, Gemini, Sarvam, OpenAI, Groq). |
+| `AI_ENCRYPTION_KEY` | unset | Optional secret used to Fernet-encrypt stored AI provider API keys at rest (fallback order: `AI_ENCRYPTION_KEY` -> `MCP_KEY_PEPPER` -> `TIMETABLE_STORAGE_DIR/.ai_master_key`). |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Optional initial DB seed & Ollama base URL (`http://ollama:11434` inside Compose). Managed in Admin Console -> **AI Models** once initialized. |
+| `OLLAMA_MODEL` | `minicpm-v4.6:latest` | Initial Ollama vision model pulled by `ollama-init` and seeded into `ai.providers`. |
+| `OLLAMA_TIMEOUT_SECONDS` | `180` | Initial request timeout (seconds) seeded for Ollama calls. |
+| `OLLAMA_CONCURRENCY` | `4` | Initial concurrent worker threads seeded for Ollama cell vision transcription. |
+| `GROQ_API_KEY` | unset | Optional initial Groq API key seeded into `ai.providers` on first boot (encrypted at rest; requires `CLOUD_MODELS=true`). |
+| `GROQ_BASE_URL` | `https://api.groq.com/openai/v1` | Optional initial Groq OpenAI-compatible base URL seed. |
+| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Optional initial Groq vision model ID seed. |
+| `GROQ_TIMEOUT_SECONDS` | `60` | Optional initial request timeout (seconds) seed for Groq calls. |
+| `GROQ_CONCURRENCY` | `1` | Optional initial concurrent threads seed for Groq batch requests (`1` recommended on free TPM tiers). |
+| `OPENROUTER_API_KEY` | unset | Optional initial OpenRouter API key seeded into `ai.providers` on first boot (encrypted at rest; requires `CLOUD_MODELS=true`). |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | Optional initial OpenRouter base URL seed. |
+| `OPENROUTER_MODEL` | `qwen/qwen2.5-vl-72b-instruct` | Optional initial vision-capable OpenRouter model ID seed (managed via Admin Console once initialized). |
+| `OPENROUTER_TIMEOUT_SECONDS` | `90` | Optional initial request timeout (seconds) seed for OpenRouter calls. |
+| `OPENROUTER_CONCURRENCY` | `2` | Optional initial concurrent threads seed for OpenRouter batch requests. |
+| `OPENROUTER_APP_NAME` / `OPENROUTER_SITE_URL` | `FeelIQ Timetable Analyzer` / `http://localhost:8000` | Optional initial `X-Title` / `HTTP-Referer` headers seeded for OpenRouter. |
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | Fallback per-minute request limit per API key across workers (`0` disables). |
 | `MCP_DEFAULT_KEY_EXPIRY_DAYS` | `90` | Default expiration window (days) applied to newly created API keys. |
 | `MCP_KEY_PEPPER` | unset | Optional server-side HMAC-SHA256 pepper for newly created API keys (legacy keys still verify). |
@@ -413,6 +419,7 @@ Upload limits enforced by the server: **20 MB** max upload size and **40 megapix
    - **`platform`:** `settings`
 2. `0002_api_users_audit_columns.sql` — adds `created_by` / `updated_by` audit columns to `access.api_users`.
 3. `0003_all_tables_audit_and_key_expiry.sql` — enforces `created_by` / `updated_by` across all application tables and adds API key `status` (`active` / `revoked` / `expired`) + `expires_at` expiration tracking.
+4. `0004_ai_core_management.sql` — creates the `ai` schema (`providers`, `models`, `settings`, `routing_profiles`, `guardrails`, `usage_logs`, `cost_logs`, `model_failures`, `audit_logs`, `config_versions`) with RLS policies for centralized FeelIQ AI Core management and analytics.
 
 ---
 
@@ -437,10 +444,11 @@ From `mcp-server/` (Python backend):
 
 ## Troubleshooting & Known Limitations
 
-- **AI provider `invalid` or `Multiple AI providers are true`:** Set **only one** of `USE_OLLAMA_MODEL`, `USE_GROQ_MODEL`, or `USE_OPENROUTER_MODEL` to `true` in `.env` and recreate the container with `docker compose up -d mcp-api`.
-- **Ollama unavailable / model missing:** Ensure Ollama is running (`ollama serve` locally or the Compose `ollama` container is healthy) and `OLLAMA_MODEL` (`minicpm-v4.6:latest`) is pulled (check `http://localhost:8000/health`).
-- **Groq / OpenRouter rate limits (`429`):** Groq TPM quotas (`8,000` TPM) are paced automatically when `GROQ_CONCURRENCY=1`; OpenRouter `:free` models share upstream rate limits—switch to another vision model or a credited model ID in `.env` and recreate `mcp-api`.
+- **No eligible AI provider / AI routing blocked:** Ensure at least one of `LOCAL_MODELS` or `CLOUD_MODELS` is `true` in `.env`, verify the provider is active and passes **Test Connection** in Admin Console -> **AI Models**, and—when strict ZDR/no-training guardrails are enabled—confirm cloud providers have ZDR and no-training attestations checked (or switch routing mode / guardrails in **AI Models**).
+- **Encrypted API key cannot be decrypted after rebuild:** Set a persistent `AI_ENCRYPTION_KEY` (or `MCP_KEY_PEPPER`) in `.env` before adding cloud keys; otherwise keys encrypted with the auto-generated `TIMETABLE_STORAGE_DIR/.ai_master_key` require preserving the `timetable-data` volume (`/data/.ai_master_key`) or re-entering the API key in Admin Console -> **AI Models**.
+- **Ollama unavailable / GPU vs. CPU Compose:** When running on a CPU/cloud-only host, start with `docker compose up -d` (without `docker-compose.gpu.yml`); when running with an NVIDIA GPU, include `-f docker-compose.gpu.yml`. If `LOCAL_MODELS=false`, `ollama-init` skips pulling weights and `mcp-api` starts without waiting for `ollama`. Check `http://localhost:8000/health` or Admin Console -> **AI Models** to inspect provider connectivity.
+- **Groq / OpenRouter rate limits (`429`) or provider errors:** FeelIQ AI Core automatically records failures in `ai.model_failures` and applies health-aware cooldown/fallback to eligible alternate providers; inspect **AI Analytics** (`http://localhost:8001`) or switch models/concurrency in **AI Models**.
 - **401 Unauthorized / 429 Rate Limit / 503 Maintenance on `/mcp` or `/mcp/tools/*`:** Verify the `Authorization: Bearer <api-key>` header and key scope using `GET /mcp/auth-check`, check `/studio` for key status/quotas, or inspect **Platform Controls** (`maintenance_mode`) in the Admin Console (`http://localhost:8001`).
 - **Crop detection on borderless vs pre-cropped images:** OpenCV detection works best on ruled tables and supports full-image fallback on tight pre-cropped tables (`_full_image_crop_if_valid_grid`); use `set_manual_crop` if a layout is skewed or borderless, keeping separate faculty legends outside the crop.
-- **Scanned PDFs:** Install Tesseract OCR and ensure `tesseract` is on `PATH` for OCR cues; digital PDFs automatically use positioned PyMuPDF words to skip Ollama on matched grid cells.
+- **Scanned PDFs:** Install Tesseract OCR and ensure `tesseract` is on `PATH` for OCR cues; digital PDFs automatically use positioned PyMuPDF words to pre-fill matched grid cells and reduce AI inference calls.
 - **Excel export:** Preserves cell text, dimensions, merge geometry (`rowspan`/`colspan`), and consolidated campus audit sheets, not the visual colors/fonts of the original PDF.
