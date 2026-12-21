@@ -23,14 +23,23 @@ interface DocsCenterProps {
 
 function ConnectorLogoSvg({ logo }: { logo: ConnectorLogoId }) {
   switch (logo) {
+    case "claude-code":
+      return (
+        <img
+          src="/assets/integrations/claude-code.png"
+          alt=""
+          className="h-[26px] w-[26px] object-contain"
+          aria-hidden="true"
+        />
+      );
     case "claude":
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 2.2l1.25 6.45 4.35-4.95-2.1 6.2 6.2-2.1-4.95 4.35L23.2 12l-6.45 1.25 4.95 4.35-6.2-2.1 2.1 6.2-4.35-4.95L12 21.8l-1.25-6.45-4.35 4.95 2.1-6.2-6.2 2.1 4.95-4.35L.8 12l6.45-1.25-4.95-4.35 6.2 2.1-2.1-6.2 4.35 4.95L12 2.2z"
-            fill="#D97757"
-          />
-        </svg>
+        <img
+          src="/assets/integrations/claude.png"
+          alt=""
+          className="h-[26px] w-[26px] object-contain"
+          aria-hidden="true"
+        />
       );
     case "gemini":
       return (
@@ -65,31 +74,30 @@ function ConnectorLogoSvg({ logo }: { logo: ConnectorLogoId }) {
       );
     case "cursor":
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M12 2L20.66 7V17L12 22L3.34 17V7L12 2Z" fill="#18181B" />
-          <path d="M12 2L20.66 7L12 12L3.34 7L12 2Z" fill="#52525B" />
-          <path d="M12 12L20.66 7V17L12 22V12Z" fill="#27272A" />
-          <path d="M12 12L3.34 7V17L12 22V12Z" fill="#09090B" />
-          <path d="M12 4.8L18.2 8.4L12 19.2L9.4 13.4L12 12V4.8Z" fill="#FFFFFF" />
-        </svg>
+        <img
+          src="/assets/integrations/cursor.png"
+          alt=""
+          className="h-[26px] w-[26px] rounded-[5px] object-cover"
+          aria-hidden="true"
+        />
       );
     case "vscode":
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M17.5 2L7.3 11.3L3.9 8.7L2 9.7V14.3L3.9 15.3L7.3 12.7L17.5 22L22 19.8V4.2L17.5 2ZM17.5 7.4V16.6L11.4 12L17.5 7.4Z"
-            fill="#007ACC"
-          />
-        </svg>
+        <img
+          src="/assets/integrations/vscode.png"
+          alt=""
+          className="h-[26px] w-[26px] object-contain"
+          aria-hidden="true"
+        />
       );
     case "codex":
       return (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M21.2 10.2A5.3 5.3 0 0 0 20.7 5.8A5.4 5.4 0 0 0 14.9 3.2A5.3 5.3 0 0 0 10.9 1.4A5.4 5.4 0 0 0 5.7 5.1A5.3 5.3 0 0 0 2.2 7.7A5.4 5.4 0 0 0 2.8 13.8A5.3 5.3 0 0 0 3.3 18.2A5.4 5.4 0 0 0 9.1 20.8A5.3 5.3 0 0 0 13.1 22.6A5.4 5.4 0 0 0 18.3 18.9A5.3 5.3 0 0 0 21.8 16.3A5.4 5.4 0 0 0 21.2 10.2ZM13.1 20.9A4 4 0 0 1 10.5 20L15.6 17V10.6L17.8 11.9V17.1A4 4 0 0 1 13.1 20.9ZM4.8 17.4A4 4 0 0 1 4.3 14.4L9.4 17.4L14.9 14.2V16.8L10.4 19.4A4 4 0 0 1 4.8 17.4ZM3.7 8.5A4 4 0 0 1 5.8 6.8V12.7L11.3 15.9L9.1 17.2L4.6 14.6A4 4 0 0 1 3.7 8.5ZM19.4 12.1L13.9 8.9L16.1 7.6L20.6 10.2A4 4 0 0 1 19.4 17.2V12.1ZM19.2 6.6A4 4 0 0 1 19.7 9.6L14.6 6.6L9.1 9.8V7.2L13.6 4.6A4 4 0 0 1 19.2 6.6ZM10.9 3.1A4 4 0 0 1 13.5 4L8.4 7V13.4L6.2 12.1V6.9A4 4 0 0 1 10.9 3.1ZM12 9.4L14.2 10.7V13.3L12 14.6L9.8 13.3V10.7L12 9.4Z"
-            fill="#111827"
-          />
-        </svg>
+        <img
+          src="/assets/integrations/codex.png"
+          alt=""
+          className="h-[26px] w-[26px] rounded-[5px] object-cover"
+          aria-hidden="true"
+        />
       );
     case "windsurf":
       return (

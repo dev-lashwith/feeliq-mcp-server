@@ -46,13 +46,6 @@ services:
       timeout: 5s
       retries: 12
       start_period: 10s
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
 
   ollama-init:
     image: ollama/ollama:latest

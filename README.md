@@ -152,6 +152,7 @@ docker compose down
 ```
 
 - When `USE_OLLAMA_MODEL=true`, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume; when `USE_GROQ_MODEL=true` or `USE_OPENROUTER_MODEL=true`, `ollama-init` exits cleanly without downloading weights.
+- Ollama runs without a required GPU reservation, so Docker Desktop on WSL works on machines without an NVIDIA adapter; inference uses CPU unless GPU support is configured separately.
 - `mcp-api` loads the `USE_*` provider toggles from root `.env` via `env_file` so stale shell environment variables cannot override `.env`.
 - `mcp-api` (`:8000`) and `admin-api` (`:8001`) are exposed only on the internal Compose network (`expose`, with `TRUST_PROXY_HEADERS=true`).
 - `web` binds `${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000` (`http://localhost:8000`) and `admin-web` binds `127.0.0.1:${ADMIN_PORT:-8001}:3001` (`http://localhost:8001`). Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `web` on your local network (place behind an HTTPS reverse proxy on untrusted networks, set `TRUST_UPSTREAM_PROXY=true` only when behind that trusted proxy, and keep `admin-web` local).

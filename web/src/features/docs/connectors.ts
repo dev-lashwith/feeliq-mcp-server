@@ -1,4 +1,5 @@
 export type ConnectorLogoId =
+  | "claude-code"
   | "claude"
   | "gemini"
   | "opencode"
@@ -68,7 +69,7 @@ export type DocNavItem = DocGuideItem | DocToolItem;
 export const AI_CONNECTORS: AiConnector[] = [
   {
     id: "claude-code",
-    logo: "claude",
+    logo: "claude-code",
     name: "Claude Code",
     shortLabel: "Claude Code",
     location: "CLI / ~/.claude.json",

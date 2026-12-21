@@ -29,12 +29,21 @@ export function LandingNav({ items = DEFAULT_NAV_ITEMS }: LandingNavProps) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   React.useEffect(() => {
+    let frame = 0;
     const onScroll = () => {
-      setStuck(window.scrollY > 24);
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const scrollY = window.scrollY;
+        setStuck((wasStuck) => (wasStuck ? scrollY > 12 : scrollY > 36));
+      });
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, []);
 
   const closeDrawer = () => setDrawerOpen(false);
@@ -42,12 +51,12 @@ export function LandingNav({ items = DEFAULT_NAV_ITEMS }: LandingNavProps) {
   return (
     <>
       <header
-        className="fixed inset-x-0 top-0 z-50 h-[68px] lg:h-[80px]"
+        className="fixed inset-x-0 top-0 z-50 isolate h-[68px] lg:h-[80px]"
         data-stuck={stuck ? "true" : undefined}
       >
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 border-b border-[var(--fq-landing-line)] bg-white/85 backdrop-blur-md transition-opacity duration-300 ${
+          className={`fq-nav-glass pointer-events-none absolute inset-0 border-b border-[var(--fq-landing-line)] transition-opacity duration-200 ${
             stuck ? "opacity-100" : "opacity-0"
           }`}
         />
