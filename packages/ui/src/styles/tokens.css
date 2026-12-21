@@ -512,6 +512,7 @@
 }
 
 .fq-drawer-panel {
+  position: relative;
   height: 100%;
   max-width: 100vw;
   background: var(--color-surface);
@@ -519,11 +520,70 @@
   box-shadow: var(--shadow-elevated);
   display: flex;
   flex-direction: column;
+  transition: width 140ms ease;
+}
+
+.fq-drawer-panel-resizing {
+  transition: none;
+}
+
+.fq-drawer-panel-full {
+  border-left: 0;
+  border-right: 0;
 }
 
 .fq-drawer-panel-left {
   border-left: 0;
   border-right: 1px solid var(--color-border);
+}
+
+.fq-drawer-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fq-drawer-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  z-index: 5;
+  cursor: ew-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fq-drawer-resize-handle-left {
+  left: 0;
+}
+
+.fq-drawer-resize-handle-right {
+  right: 0;
+}
+
+.fq-drawer-resize-grip {
+  width: 4px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--color-ink-soft);
+  opacity: 0.45;
+  transition: opacity 120ms ease, background 120ms ease, height 120ms ease;
+}
+
+.fq-drawer-resize-handle:hover .fq-drawer-resize-grip,
+.fq-drawer-resize-handle:focus-visible .fq-drawer-resize-grip,
+.fq-drawer-resize-handle.is-active .fq-drawer-resize-grip {
+  opacity: 1;
+  height: 68px;
+  background: var(--color-brand);
+}
+
+.fq-drawer-resize-handle:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
 }
 
 /* DataTable */

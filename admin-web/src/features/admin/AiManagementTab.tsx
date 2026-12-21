@@ -2111,6 +2111,9 @@ export function AiManagementTab({
       <Drawer
         open={Boolean(catalogueProvider)}
         onClose={() => setCatalogueProvider(null)}
+        resizable
+        minWidth={420}
+        storageKey="feeliq.admin.modelCatalogueWidth"
         title={
           catalogueProvider
             ? `Model Catalogue · ${catalogueProvider.name}`
