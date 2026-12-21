@@ -805,11 +805,18 @@
   height: 100vh;
   overflow: hidden;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--fq-sidebar-width, 248px) minmax(0, 1fr);
   background: var(--color-subtle);
+  transition: grid-template-columns 150ms ease;
+}
+
+.fq-shell-resizing {
+  transition: none;
 }
 
 .fq-shell-sidebar {
+  position: relative;
+  min-width: 0;
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
   padding: 16px 12px;
@@ -818,11 +825,92 @@
   gap: 16px;
   height: 100vh;
   overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.fq-shell-collapsed .fq-shell-sidebar {
+  padding: 0;
+  border-right: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.fq-shell-collapsed .fq-shell-sidebar-resizer {
+  pointer-events: auto;
+  visibility: visible;
+  position: fixed;
+  left: 0;
+  top: 58px;
+  bottom: 0;
+  width: 10px;
+  z-index: 25;
 }
 
 .fq-shell-brand {
-  padding: 4px 8px 12px;
+  padding: 4px 4px 12px 8px;
   border-bottom: 1px solid var(--color-border-soft);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fq-shell-brand-inner {
+  min-width: 0;
+  flex: 1;
+}
+
+.fq-shell-collapse-btn {
+  flex-shrink: 0;
+  margin-top: -2px;
+}
+
+.fq-shell-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  z-index: 5;
+  cursor: ew-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fq-shell-sidebar-grip {
+  width: 3px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--color-ink-soft);
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease, height 120ms ease;
+}
+
+.fq-shell-sidebar:hover .fq-shell-sidebar-grip,
+.fq-shell-sidebar-resizer:hover .fq-shell-sidebar-grip,
+.fq-shell-sidebar-resizer:focus-visible .fq-shell-sidebar-grip,
+.fq-shell-sidebar-resizer.is-active .fq-shell-sidebar-grip {
+  opacity: 0.7;
+}
+
+.fq-shell-sidebar-resizer:hover .fq-shell-sidebar-grip,
+.fq-shell-sidebar-resizer:focus-visible .fq-shell-sidebar-grip,
+.fq-shell-sidebar-resizer.is-active .fq-shell-sidebar-grip {
+  opacity: 1;
+  height: 60px;
+  background: var(--color-brand);
+}
+
+.fq-shell-sidebar-resizer:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+
+.fq-shell-desktop-expand {
+  display: inline-flex;
 }
 
 .fq-shell-nav-group-label {
@@ -937,6 +1025,10 @@
 
   .fq-shell-mobile-trigger {
     display: inline-flex;
+  }
+
+  .fq-shell-desktop-expand {
+    display: none;
   }
 
   .fq-shell-topbar {

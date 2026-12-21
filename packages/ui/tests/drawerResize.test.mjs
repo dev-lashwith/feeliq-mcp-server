@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   clampDrawerWidth,
   computeDrawerWidthFromPointer,
+  computeSidebarResize,
 } from "../src/components/drawerResize.mjs";
 
 test("clampDrawerWidth clamps between minWidth and full viewport width with snap to full left", () => {
@@ -53,5 +54,28 @@ test("computeDrawerWidthFromPointer widens right drawer smoothly up to full left
       minWidth: 420,
     }),
     420,
+  );
+});
+
+test("computeSidebarResize resizes custom widths and snaps shut full left past collapse threshold", () => {
+  assert.deepEqual(
+    computeSidebarResize({ clientX: 60, viewportWidth: 1440 }),
+    { collapsed: true, widthPx: 0 },
+  );
+  assert.deepEqual(
+    computeSidebarResize({ clientX: 0, viewportWidth: 1440 }),
+    { collapsed: true, widthPx: 0 },
+  );
+  assert.deepEqual(
+    computeSidebarResize({ clientX: 140, viewportWidth: 1440 }),
+    { collapsed: false, widthPx: 176 },
+  );
+  assert.deepEqual(
+    computeSidebarResize({ clientX: 320, viewportWidth: 1440 }),
+    { collapsed: false, widthPx: 320 },
+  );
+  assert.deepEqual(
+    computeSidebarResize({ clientX: 800, viewportWidth: 1440 }),
+    { collapsed: false, widthPx: 480 },
   );
 });
