@@ -152,6 +152,7 @@ docker compose down
 ```
 
 - When `USE_OLLAMA_MODEL=true`, `ollama-init` automatically pulls `OLLAMA_MODEL` (`minicpm-v4.6:latest`) into the persistent `ollama-data` volume; when `USE_GROQ_MODEL=true` or `USE_OPENROUTER_MODEL=true`, `ollama-init` exits cleanly without downloading weights.
+- Ollama runs without a required GPU reservation, so Docker Desktop on WSL works on machines without an NVIDIA adapter; inference uses CPU unless GPU support is configured separately.
 - `mcp-api` loads the `USE_*` provider toggles from root `.env` via `env_file` so stale shell environment variables cannot override `.env`.
 - `mcp-api` (`:8000`) and `admin-api` (`:8001`) are exposed only on the internal Compose network (`expose`, with `TRUST_PROXY_HEADERS=true`).
 - `web` binds `${MCP_API_BIND_ADDRESS:-127.0.0.1}:${MCP_API_PORT:-8000}:3000` (`http://localhost:8000`) and `admin-web` binds `127.0.0.1:${ADMIN_PORT:-8001}:3001` (`http://localhost:8001`). Set `MCP_API_BIND_ADDRESS=0.0.0.0` in `.env` to expose `web` on your local network (place behind an HTTPS reverse proxy on untrusted networks, set `TRUST_UPSTREAM_PROXY=true` only when behind that trusted proxy, and keep `admin-web` local).
@@ -188,6 +189,12 @@ To move **only application data** (PostgreSQL + `/data` files, excluding Ollama 
    The script verifies SHA-256 checksums, restores `postgres.dump` (including `public.schema_migrations`) and `/data` **before** starting `mcp-api` / `admin-api` so existing rows are preserved cleanly, and then starts the stack. Pass `-Force` (`--force` in `.sh`) only if intentionally overwriting an already populated database.
 
 ---
+
+## Studio schedule reports
+
+Sign in to Studio and select **Schedule Reports**. Choose Free faculty, Free rooms, Faculty workload, Schedule clashes or Master timetable, then select the day, semester and academic session as applicable. Availability also accepts an optional time window. Generate the report to view the table and download it as a PDF.
+
+Reports use approved, non-break schedule slots owned by the signed-in account. Availability checks other owned semesters in the selected academic session for overlapping classes. When no time window is provided, the report uses the selected day's first and last scheduled times. Faculty workload covers the selected semester and session across all days. Missing approved data produces an empty report.
 
 ## Connect AI Agents & Developer Studio
 
@@ -374,6 +381,8 @@ Settings for Docker Compose are loaded from the root `.env` (see [.env.example](
 | `OPENROUTER_TIMEOUT_SECONDS` | `90` | Request timeout (seconds) for OpenRouter calls. |
 | `OPENROUTER_CONCURRENCY` | `2` | Concurrent threads for OpenRouter batch requests. |
 | `OPENROUTER_APP_NAME` / `OPENROUTER_SITE_URL` | `FeelIQ Timetable Analyzer` / `http://localhost:8000` | Optional `X-Title` / `HTTP-Referer` headers sent to OpenRouter. |
+
+OpenRouter chat requests always include `provider.zdr=true` and `provider.data_collection="deny"`. Requests can fail if no eligible endpoint is available. For strict zero retention, also select **ZDR only** in the OpenRouter account's Privacy settings or assign a matching model and provider guardrail to the project's API key. Request-level ZDR can otherwise permit Safety Retention. These controls do not prevent the provider from processing the submitted timetable or govern application logs and third-party tools.
 | `MCP_RATE_LIMIT_PER_MIN` | `120` | Fallback per-minute request limit per API key across workers (`0` disables). |
 | `MCP_DEFAULT_KEY_EXPIRY_DAYS` | `90` | Default expiration window (days) applied to newly created API keys. |
 | `MCP_KEY_PEPPER` | unset | Optional server-side HMAC-SHA256 pepper for newly created API keys (legacy keys still verify). |

@@ -64,7 +64,6 @@ export interface HeroSectionProps {
  */
 export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
   const [activeIndex, setActiveIndex] = React.useState(0);
-
   const cycleNext = () => {
     setActiveIndex((prev) => (prev + 1) % cards.length);
   };
@@ -84,10 +83,7 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
         className="fq-drift-slow pointer-events-none absolute -left-6 top-[132px] z-[1] hidden w-[250px] opacity-35 min-[900px]:block xl:left-[max(12px,calc(50%-720px))] xl:w-[360px] xl:opacity-100"
         aria-hidden="true"
       >
-        <LottiePlayer
-          src={HERO_LOTTIE_LEFT}
-          style={{ aspectRatio: "1 / 1" }}
-        />
+        <LottiePlayer src={HERO_LOTTIE_LEFT} style={{ aspectRatio: "1 / 1" }} />
       </div>
 
       {/* Right Lottie Animation Flank */}
@@ -154,7 +150,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
 
             {/* Left: Master College Timetable PDF Stack */}
             <g transform="translate(26, 26)">
-              <rect x="8" y="8" width="146" height="160" rx="14" fill="#E2E8F2" />
+              <rect
+                x="8"
+                y="8"
+                width="146"
+                height="160"
+                rx="14"
+                fill="#E2E8F2"
+              />
               <rect
                 x="0"
                 y="0"
@@ -165,7 +168,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                 stroke="#060606"
                 strokeWidth="2"
               />
-              <rect x="14" y="14" width="44" height="18" rx="6" fill="#FFA51F" />
+              <rect
+                x="14"
+                y="14"
+                width="44"
+                height="18"
+                rx="6"
+                fill="#FFA51F"
+              />
               <text
                 x="24"
                 y="26"
@@ -176,11 +186,32 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
               >
                 PDF
               </text>
-              <rect x="66" y="18" width="64" height="9" rx="4.5" fill="#004AAD" />
-              <rect x="14" y="42" width="118" height="22" rx="5" fill="#EAF2FF" />
+              <rect
+                x="66"
+                y="18"
+                width="64"
+                height="9"
+                rx="4.5"
+                fill="#004AAD"
+              />
+              <rect
+                x="14"
+                y="42"
+                width="118"
+                height="22"
+                rx="5"
+                fill="#EAF2FF"
+              />
               <rect x="20" y="50" width="52" height="6" rx="3" fill="#004AAD" />
               <rect x="82" y="50" width="40" height="6" rx="3" fill="#FFA51F" />
-              <rect x="14" y="70" width="118" height="22" rx="5" fill="#F4F7FC" />
+              <rect
+                x="14"
+                y="70"
+                width="118"
+                height="22"
+                rx="5"
+                fill="#F4F7FC"
+              />
               <rect
                 x="20"
                 y="78"
@@ -190,7 +221,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                 fill="#060606"
                 fillOpacity="0.35"
               />
-              <rect x="14" y="98" width="118" height="22" rx="5" fill="#FFF7EB" />
+              <rect
+                x="14"
+                y="98"
+                width="118"
+                height="22"
+                rx="5"
+                fill="#FFF7EB"
+              />
               <rect
                 x="20"
                 y="106"
@@ -200,7 +238,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                 fill="#060606"
                 fillOpacity="0.45"
               />
-              <rect x="14" y="126" width="118" height="20" rx="5" fill="#F4F7FC" />
+              <rect
+                x="14"
+                y="126"
+                width="118"
+                height="20"
+                rx="5"
+                fill="#F4F7FC"
+              />
               <rect
                 x="20"
                 y="133"
@@ -246,7 +291,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                 stroke="#004AAD"
                 strokeWidth="2"
               />
-              <rect x="0" y="0" width="224" height="36" rx="16" fill="#004AAD" />
+              <rect
+                x="0"
+                y="0"
+                width="224"
+                height="36"
+                rx="16"
+                fill="#004AAD"
+              />
               <circle cx="20" cy="18" r="6" fill="#FFA51F" />
               <text
                 x="34"
@@ -260,7 +312,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
               </text>
 
               <g transform="translate(14, 48)">
-                <rect x="0" y="0" width="45" height="24" rx="6" fill="#EAF2FF" />
+                <rect
+                  x="0"
+                  y="0"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#EAF2FF"
+                />
                 <rect
                   x="50"
                   y="0"
@@ -270,11 +329,39 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                   fill="#FFF7EB"
                   stroke="#FFA51F"
                 />
-                <rect x="100" y="0" width="45" height="24" rx="6" fill="#F4F7FC" />
-                <rect x="150" y="0" width="45" height="24" rx="6" fill="#EAF2FF" />
+                <rect
+                  x="100"
+                  y="0"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#F4F7FC"
+                />
+                <rect
+                  x="150"
+                  y="0"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#EAF2FF"
+                />
 
-                <rect x="0" y="30" width="45" height="24" rx="6" fill="#F4F7FC" />
-                <rect x="50" y="30" width="45" height="24" rx="6" fill="#EAF2FF" />
+                <rect
+                  x="0"
+                  y="30"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#F4F7FC"
+                />
+                <rect
+                  x="50"
+                  y="30"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#EAF2FF"
+                />
                 <rect
                   x="100"
                   y="30"
@@ -284,7 +371,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                   fill="#FFF7EB"
                   stroke="#FFA51F"
                 />
-                <rect x="150" y="30" width="45" height="24" rx="6" fill="#F4F7FC" />
+                <rect
+                  x="150"
+                  y="30"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#F4F7FC"
+                />
 
                 <rect
                   x="0"
@@ -295,8 +389,22 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                   fill="#FFF7EB"
                   stroke="#FFA51F"
                 />
-                <rect x="50" y="60" width="45" height="24" rx="6" fill="#F4F7FC" />
-                <rect x="100" y="60" width="45" height="24" rx="6" fill="#EAF2FF" />
+                <rect
+                  x="50"
+                  y="60"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#F4F7FC"
+                />
+                <rect
+                  x="100"
+                  y="60"
+                  width="45"
+                  height="24"
+                  rx="6"
+                  fill="#EAF2FF"
+                />
                 <rect
                   x="150"
                   y="60"
@@ -307,7 +415,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                   stroke="#FFA51F"
                 />
 
-                <rect x="0" y="90" width="195" height="22" rx="8" fill="#060606" />
+                <rect
+                  x="0"
+                  y="90"
+                  width="195"
+                  height="22"
+                  rx="8"
+                  fill="#060606"
+                />
                 <text
                   x="14"
                   y="104"
@@ -370,7 +485,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                 fill="#060606"
                 fillOpacity="0.4"
               />
-              <rect x="14" y="48" width="148" height="18" rx="9" fill="#FFF7EB" />
+              <rect
+                x="14"
+                y="48"
+                width="148"
+                height="18"
+                rx="9"
+                fill="#FFF7EB"
+              />
               <circle cx="26" cy="57" r="4" fill="#FFA51F" />
               <text
                 x="36"
@@ -404,7 +526,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
               >
                 KM
               </text>
-              <rect x="46" y="106" width="92" height="8" rx="4" fill="#060606" />
+              <rect
+                x="46"
+                y="106"
+                width="92"
+                height="8"
+                rx="4"
+                fill="#060606"
+              />
               <rect
                 x="46"
                 y="119"
@@ -414,7 +543,14 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
                 fill="#060606"
                 fillOpacity="0.4"
               />
-              <rect x="14" y="136" width="148" height="18" rx="9" fill="#EAF2FF" />
+              <rect
+                x="14"
+                y="136"
+                width="148"
+                height="18"
+                rx="9"
+                fill="#EAF2FF"
+              />
               <circle cx="26" cy="145" r="4" fill="#004AAD" />
               <text
                 x="36"
@@ -517,7 +653,11 @@ export function HeroSection({ cards = HERO_DECK_CARDS }: HeroSectionProps) {
             >
               <ChevronLeft size={15} aria-hidden="true" />
             </Button>
-            <div className="flex items-center gap-1.5 px-2" role="tablist" aria-label="Select showcase card">
+            <div
+              className="flex items-center gap-1.5 px-2"
+              role="tablist"
+              aria-label="Select showcase card"
+            >
               {cards.map((card, idx) => {
                 const selected = idx === activeIndex;
                 return (

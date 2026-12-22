@@ -267,8 +267,8 @@ export function CapabilitiesSection() {
                   Rooms &amp; Labs
                 </text>
 
-                <g transform="translate(335, 248)">
-                  <rect width="210" height="38" rx="19" fill="#060606" />
+                <g transform="translate(317, 248)">
+                  <rect width="246" height="38" rx="19" fill="#060606" />
                   <circle cx="20" cy="19" r="5" fill="#FFA51F" />
                   <text
                     x="34"

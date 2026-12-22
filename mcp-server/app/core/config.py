@@ -23,6 +23,14 @@ USE_OLLAMA_MODEL = (
     else not (USE_GROQ_MODEL or USE_OPENROUTER_MODEL)
 )
 
+# Category settings take precedence when either is explicitly configured.
+MODEL_CATEGORIES_CONFIGURED = any(
+    os.getenv(name, "").strip() for name in ("USE_LOCAL_MODEL", "USE_CLOUD_MODEL")
+)
+USE_LOCAL_MODEL = _parse_bool_env("USE_LOCAL_MODEL", False)
+USE_CLOUD_MODEL = _parse_bool_env("USE_CLOUD_MODEL", False)
+AI_MODEL_PROVIDER = os.getenv("AI_MODEL_PROVIDER", "").strip().lower()
+
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "minicpm-v4.6:latest").strip() or "minicpm-v4.6:latest"
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "180"))

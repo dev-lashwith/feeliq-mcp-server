@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel
 
@@ -40,6 +40,7 @@ from ..core.config import DEFAULT_KEY_EXPIRY_DAYS
 from ..core.database import database, parse_json_field, require_pg_uuid, row_dict
 from ..mcp.mcp_openapi import tool_result_payload
 from ..mcp.mcp_server import mcp
+from .schedule_reports import DAYS, REPORTS, build_report, report_pdf
 
 
 STUDIO_SESSION_COOKIE = "feeliq_studio_session"
@@ -821,6 +822,72 @@ async def studio_usage(
             [*params, limit, offset],
         ).fetchall()
     return {"total": int((total_row or {}).get("total", 0)), "limit": limit, "offset": offset, "events": [dict(r) for r in rows]}
+
+
+def _report_slots(user_id: str) -> list[dict[str, Any]]:
+    with database() as connection:
+        rows = connection.execute(
+            """SELECT s.* FROM schedule.schedule_slots s
+               JOIN core.timetables t ON t.id = s.timetable_id
+               WHERE t.owner_user_id = %s AND s.verification_status = 'approved'
+                 AND s.is_break = FALSE
+               ORDER BY s.day_order, s.start_minutes, s.section, s.id""",
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.get("/reports/options", summary="List available approved report filters")
+async def studio_report_options(user: dict[str, Any] = Depends(_require_studio_user)):
+    slots = _report_slots(user["id"])
+    with database() as connection:
+        counts = connection.execute(
+            """SELECT count(DISTINCT t.id) AS timetables,
+                      count(s.id) FILTER (WHERE NOT s.is_break) AS slots
+               FROM core.timetables t
+               LEFT JOIN schedule.schedule_slots s ON s.timetable_id = t.id
+               WHERE t.owner_user_id = %s""",
+            (user["id"],),
+        ).fetchone()
+    return {"semesters": sorted({s["semester"] for s in slots if s["semester"]}),
+            "sessions": sorted({s["academic_session"] for s in slots if s["academic_session"]}),
+            "owned_timetables": int(counts["timetables"]),
+            "indexed_slots": int(counts["slots"]),
+            "approved_slots": len(slots)}
+
+
+def _report_minutes(value: str | None) -> int | None:
+    if not value:
+        return None
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+        raise HTTPException(status_code=422, detail="Time must use HH:MM.")
+    hour, minute = map(int, value.split(":"))
+    return hour * 60 + minute
+
+
+@router.get("/reports", summary="Generate an approved schedule report")
+async def studio_schedule_report(
+    report: str = "free_faculty", day: str = "Monday", semester: str = "",
+    session: str = "", start: str = "", end: str = "", format: str = "json",
+    user: dict[str, Any] = Depends(_require_studio_user),
+):
+    if report not in REPORTS or day not in DAYS or format not in ("json", "pdf"):
+        raise HTTPException(status_code=422, detail="Invalid report, day or format.")
+    lo, hi = _report_minutes(start), _report_minutes(end)
+    if (lo is None) != (hi is None) or (lo is not None and hi is not None and hi <= lo):
+        raise HTTPException(status_code=422, detail="Provide both times, with end after start.")
+    slots = _report_slots(user["id"])
+    if session:
+        slots = [s for s in slots if s["academic_session"] == session]
+    result = build_report(slots, report, day, semester, lo, hi)
+    if format == "pdf":
+        title = report.replace("_", " ").title()
+        subtitle = f"{day} | Semester: {semester or 'All'} | Session: {session or 'All'}"
+        data = report_pdf(title, subtitle, result["columns"], result["rows"])
+        return Response(data, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{report}.pdf"',
+                                 "Cache-Control": "no-store"})
+    return result
 
 
 @router.get("/timetables", summary="List saved campus and developer timetables")
